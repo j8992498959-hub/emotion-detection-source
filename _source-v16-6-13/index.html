@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f766e" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="情緒辨識" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>情緒辨識 v16 原型（MediaPipe）</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="icons/icon-180.png" />
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module">
+      // 在主執行緒載入 MediaPipe（不放進 Web Worker，以避開 iOS 的 worker 限制）。
+      import {
+        FaceLandmarker,
+        FilesetResolver,
+      } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/vision_bundle.mjs";
+      window.MPVision = { FaceLandmarker, FilesetResolver };
+      window.dispatchEvent(new Event("mpvision-ready"));
+    </script>
+    <script>
+      // 模組載入失敗（離線且未快取、或被封鎖）時通知 app.js。
+      window.addEventListener("error", function (e) {
+        if (e?.target?.tagName === "SCRIPT" && String(e.target.src || "").includes("tasks-vision")) {
+          window.dispatchEvent(new Event("mpvision-error"));
+        }
+      }, true);
+    </script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="topbar" aria-label="應用程式標題">
+        <div>
+          <p class="eyebrow">iPhone Safari PWA</p>
+          <h1>情緒辨識</h1>
+          <p class="version-note">v16-6-13 原型 · MediaPipe blendshape 引擎</p>
+        </div>
+        <span class="badge">端上處理</span>
+      </section>
+
+      <div id="updateBanner" class="update-banner" hidden>
+        <span>發現新版本，是否重新整理更新？</span>
+        <div class="update-banner-actions">
+          <button id="updateNowButton" type="button">立即更新</button>
+          <button id="updateLaterButton" type="button" class="secondary">稍後</button>
+        </div>
+      </div>
+
+      <details class="acceptance-panel" aria-label="實機驗收面板">
+        <summary>實機驗收面板</summary>
+        <div class="acceptance-grid">
+          <div class="acc-item">
+            <span class="acc-key">離線就緒</span>
+            <strong id="accOffline" class="acc-val">檢查中…</strong>
+          </div>
+          <div class="acc-item">
+            <span class="acc-key">加入主畫面</span>
+            <strong id="accStandalone" class="acc-val">檢查中…</strong>
+          </div>
+          <div class="acc-item">
+            <span class="acc-key">運算模式</span>
+            <strong id="accDelegate" class="acc-val">--</strong>
+          </div>
+          <div class="acc-item">
+            <span class="acc-key">相機解析度</span>
+            <strong id="accResolution" class="acc-val">--</strong>
+          </div>
+          <div class="acc-item">
+            <span class="acc-key">降級模式</span>
+            <strong id="accFallback" class="acc-val">--</strong>
+          </div>
+          <div class="acc-item">
+            <span class="acc-key">推論延遲</span>
+            <strong id="accInfer" class="acc-val">--</strong>
+          </div>
+          <div class="acc-item">
+            <span class="acc-key">偵測頻率</span>
+            <strong id="accFps" class="acc-val">--</strong>
+          </div>
+          <div class="acc-item">
+            <span class="acc-key">網路</span>
+            <strong id="accNetwork" class="acc-val">--</strong>
+          </div>
+        </div>
+        <p id="accStandaloneHint" class="status acc-hint"></p>
+        <div class="acceptance-actions">
+          <button id="installButton" type="button" class="secondary" hidden>安裝到主畫面</button>
+          <button id="recheckAcceptanceButton" type="button" class="secondary">重新檢查</button>
+          <button id="exportAcceptanceButton" type="button" class="secondary">匯出驗收報告</button>
+        </div>
+        <p id="acceptanceStatus" class="status">尚未檢查。開始辨識後會自動更新效能讀數。</p>
+      </details>
+
+      <details class="acceptance-panel diagnostics-panel" aria-label="診斷資訊">
+        <summary>診斷資訊</summary>
+        <div class="acceptance-grid">
+          <div class="acc-item">
+            <span class="acc-key">版本</span>
+            <strong id="diagVersion" class="acc-val">--</strong>
+          </div>
+          <div class="acc-item">
+            <span class="acc-key">運算模式</span>
+            <strong id="diagDelegate" class="acc-val">--</strong>
+          </div>
+          <div class="acc-item">
+            <span class="acc-key">相機模式</span>
+            <strong id="diagCameraMode" class="acc-val">--</strong>
+          </div>
+          <div class="acc-item">
+            <span class="acc-key">延遲 p50/p95</span>
+            <strong id="diagLatency" class="acc-val">--</strong>
+          </div>
+          <div class="acc-item">
+            <span class="acc-key">FPS</span>
+            <strong id="diagFps" class="acc-val">--</strong>
+          </div>
+          <div class="acc-item">
+            <span class="acc-key">快取版本</span>
+            <strong id="diagCache" class="acc-val">--</strong>
+          </div>
+        </div>
+        <p class="diag-line">要求條件：<span id="diagRequested">--</span></p>
+        <p class="diag-line">實際 track：<span id="diagActual">--</span></p>
+        <p class="diag-line">最後錯誤：<span id="diagLastError">無</span></p>
+        <p class="diag-line">降級歷史：</p>
+        <pre id="diagFallbacks" class="report-box diag-fallbacks">無</pre>
+        <div class="acceptance-actions">
+          <button id="exportDiagnosticsButton" type="button" class="secondary">匯出診斷 JSON</button>
+          <button id="exportMaintenanceButton" type="button" class="secondary">匯出版本與快取狀態</button>
+        </div>
+        <div class="acceptance-actions">
+          <button id="reinitCameraButton" type="button" class="secondary">重新初始化相機</button>
+          <button id="reinitModelButton" type="button" class="secondary">重新初始化模型</button>
+        </div>
+        <div class="acceptance-actions">
+          <button id="clearCacheButton" type="button" class="secondary">清除快取並重新載入</button>
+        </div>
+        <p id="maintenanceStatus" class="status"></p>
+      </details>
+
+      <details class="acceptance-panel checklist-panel" aria-label="實機驗收勾選表">
+        <summary>實機驗收勾選表</summary>
+        <div id="checklistItems" class="checklist-items"></div>
+        <div class="acceptance-actions">
+          <button id="exportChecklistButton" type="button" class="secondary">匯出驗收報告 JSON</button>
+        </div>
+        <p id="checklistStatus" class="status">勾選結果只存在此裝置（localStorage），不上傳。</p>
+      </details>
+
+      <section class="camera-panel" aria-label="相機畫面">
+        <div class="camera-frame">
+          <video id="video" autoplay muted playsinline></video>
+          <canvas id="overlay" aria-hidden="true"></canvas>
+          <div class="detect-beat" aria-hidden="true">
+            <span id="detectBeat" class="detect-beat-dot"></span>
+            <span class="detect-beat-text">偵測</span>
+          </div>
+          <div class="cam-readout">
+            <div class="cam-readout-item cam-readout-emotion">
+              <span class="cam-readout-key">目前情緒</span>
+              <strong id="emotionLabel">未偵測</strong>
+            </div>
+            <div class="cam-readout-item cam-readout-confidence">
+              <span class="cam-readout-key">信心</span>
+              <strong id="confidenceLabel">--</strong>
+            </div>
+          </div>
+          <div class="camera-hint">
+            <span id="hintText">請按「開始辨識」</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="meter-panel" aria-label="喜怒哀樂分數">
+        <div class="meter-row">
+          <span>喜</span>
+          <div class="meter"><i id="meter-happy"></i></div>
+          <b id="score-happy">0%</b>
+        </div>
+        <div class="meter-row">
+          <span>怒</span>
+          <div class="meter"><i id="meter-angry"></i></div>
+          <b id="score-angry">0%</b>
+        </div>
+        <div class="meter-row">
+          <span>哀</span>
+          <div class="meter"><i id="meter-sad"></i></div>
+          <b id="score-sad">0%</b>
+        </div>
+        <div class="meter-row">
+          <span>樂</span>
+          <div class="meter"><i id="meter-fun"></i></div>
+          <b id="score-fun">0%</b>
+        </div>
+      </section>
+
+      <section class="controls" aria-label="辨識控制">
+        <button id="startButton" type="button">開始辨識</button>
+        <button id="stopButton" type="button" disabled>停止</button>
+      </section>
+
+      <section class="quality-panel" aria-label="臉部品質提示">
+        <span>品質提示</span>
+        <strong id="qualityLabel">未偵測到人臉</strong>
+      </section>
+
+      <section class="result-panel result-panel-secondary" aria-label="辨識輔助資訊">
+        <div class="emotion-card">
+          <span class="label">信心等級</span>
+          <strong id="confidenceLevelLabel">--</strong>
+        </div>
+        <div class="emotion-card">
+          <span class="label">輔助狀態</span>
+          <strong id="auxiliaryLabel">無</strong>
+        </div>
+      </section>
+
+      <details class="acceptance-panel testlog-panel" aria-label="本機測試紀錄與人工確認">
+        <summary>本機測試紀錄（人工確認）</summary>
+        <p class="status">看到 AI 判斷後，點下方「實際情緒」即記錄一筆。只存文字與分數，不存照片、不存影片。</p>
+        <div id="humanLabelButtons" class="human-label-actions"></div>
+        <div class="acceptance-actions">
+          <button id="exportTestLogJsonButton" type="button" class="secondary">匯出測試紀錄 JSON</button>
+          <button id="exportTestLogCsvButton" type="button" class="secondary">匯出測試紀錄 CSV</button>
+        </div>
+        <div class="acceptance-actions">
+          <button id="clearTestLogButton" type="button" class="secondary">清除本機測試紀錄</button>
+        </div>
+        <p id="testLogStatus" class="status">尚無紀錄。</p>
+      </details>
+
+      <section class="camera-options" aria-label="鏡頭設定">
+        <label for="cameraSelect">鏡頭</label>
+        <select id="cameraSelect">
+          <option value="user" selected>前鏡頭</option>
+          <option value="environment">後鏡頭</option>
+        </select>
+
+        <label for="cameraDeviceSelect">攝影機裝置</label>
+        <select id="cameraDeviceSelect">
+          <option value="">自動選擇</option>
+        </select>
+      </section>
+
+      <details class="raw-camera-panel" aria-label="相機原始畫面測試區">
+        <summary class="raw-camera-header">
+          <span>相機原始畫面測試區</span>
+          <small>不經過模型 / 不經過 canvas</small>
+        </summary>
+        <video id="rawVideo" autoplay muted playsinline></video>
+      </details>
+
+      <section class="tuning-panel" aria-label="靈敏度與校正">
+        <div class="tuning-row">
+          <label for="sensitivityRange">靈敏度</label>
+          <input id="sensitivityRange" type="range" min="1" max="5" step="1" value="3" />
+          <b id="sensitivityValue">中</b>
+        </div>
+        <div class="tuning-actions">
+          <button id="calibrateNeutralButton" type="button" class="secondary">校正中性表情</button>
+          <button id="clearCalibrationButton" type="button" class="secondary">清除校正</button>
+        </div>
+        <p id="calibrationStatus" class="status">尚未校正。校正後對細微表情更敏感、也更不會誤判靜止臉。</p>
+      </section>
+
+      <section class="validation-panel" aria-label="驗證模式">
+        <div class="section-heading">
+          <div>
+            <h2>驗證模式</h2>
+            <p>記錄本次測試樣本，影像不會儲存或上傳。</p>
+          </div>
+          <label class="switch">
+            <input id="validationToggle" type="checkbox" />
+            <span>啟用</span>
+          </label>
+        </div>
+
+        <div class="validation-grid">
+          <label for="expectedEmotionSelect">人工標記表情</label>
+          <select id="expectedEmotionSelect" disabled>
+            <option value="">未標記</option>
+            <option value="happy">喜</option>
+            <option value="angry">怒</option>
+            <option value="sad">哀</option>
+            <option value="fun">樂</option>
+            <option value="neutral">中性</option>
+          </select>
+        </div>
+
+        <div class="validation-actions">
+          <button id="recordSampleButton" type="button" disabled>記錄目前樣本</button>
+          <button id="burstButton" type="button" disabled>連拍記錄</button>
+          <button id="exportCsvButton" type="button" disabled>匯出 CSV</button>
+          <button id="generateReportButton" type="button" disabled>產生準確率報告</button>
+          <button id="clearSamplesButton" type="button" disabled>清除紀錄</button>
+        </div>
+
+        <p id="validationStatus" class="status">尚未啟用驗證模式。</p>
+        <pre id="accuracyReportText" class="report-box">尚無樣本。</pre>
+      </section>
+
+      <p id="statusText" class="status" role="status">請按「開始辨識」。</p>
+      <p id="debugText" class="debug" aria-live="polite">除錯：尚未啟動。</p>
+    </main>
+  </body>
+</html>
