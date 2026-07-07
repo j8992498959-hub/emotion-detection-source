@@ -1,0 +1,5 @@
+# 純靜態 PWA fallback：任何不存在的路徑都「改寫」回 index.html（200，非 301/302 轉址）。
+# 用途：避免在手機 Safari／Android Chrome、從主畫面圖示啟動、或深層連結時出現 Netlify 404。
+# 注意：實際存在的靜態檔（app.js、styles.css、sw.js、manifest、icons/…）會優先直接服務，
+#       只有「找不到的路徑」才會套用這條規則，因此不影響正常資源載入。
+/*    /index.html   200
