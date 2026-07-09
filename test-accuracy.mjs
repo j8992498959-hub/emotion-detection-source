@@ -111,6 +111,37 @@ for (const smile of [0.8, 0.8, 0.05, 0.8, 0.8, 0.8, 0.8, 0.8, 0.1]) {
 const smoothedBs = h.medianFilterBlendshapes(bsHist);
 check("blendshape 層最近 8 幀平滑：單幀低 smile 不拉低中位數", bsHist.length === 8 && smoothedBs.mouthSmileLeft === 0.8 && smoothedBs.mouthSmileRight === 0.8);
 
+// ---- 2c) 個人中性基準 + Neutral Lock + 哀多證據判定 ----
+const neutralBaseline52 = makeBlendshapeMap({
+  _neutral: 0.62,
+  browInnerUp: 0.52,
+  mouthFrownLeft: 0.18,
+  mouthFrownRight: 0.18,
+});
+const neutralNearBaseline = makeBlendshapeMap({
+  _neutral: 0.6,
+  browInnerUp: 0.54,
+  mouthFrownLeft: 0.19,
+  mouthFrownRight: 0.19,
+});
+const neutralLocked = h.computeNeutralLock(neutralNearBaseline, neutralBaseline52);
+const neutralScores = h.blendshapesToWeightedEmotionScores(neutralNearBaseline, neutralBaseline52);
+check("個人中性基準附近應 Neutral Lock，不長時間跳哀",
+  neutralLocked.locked === true && neutralScores.neutral > 0.8 && neutralScores.sad < 0.25);
+const browOnlySad = h.blendshapesToWeightedEmotionScores(makeBlendshapeMap({
+  browInnerUp: 0.86,
+}), neutralBaseline52);
+check("哀不能只靠抬眉單一證據觸發", browOnlySad.sad < 0.35 && browOnlySad.neutral >= browOnlySad.sad);
+const fullSadEvidence = h.blendshapesToWeightedEmotionScores(makeBlendshapeMap({
+  browInnerUp: 0.86,
+  mouthFrownLeft: 0.62,
+  mouthFrownRight: 0.62,
+  mouthLowerDownLeft: 0.38,
+  mouthLowerDownRight: 0.38,
+}), neutralBaseline52);
+check("哀需要抬眉加嘴部下垂的多證據才成立",
+  fullSadEvidence.sad > 0.45 && fullSadEvidence.sad > fullSadEvidence.happy && fullSadEvidence.sad > fullSadEvidence.neutral);
+
 // ---- 3) 高 confidence 但品質差 → 不可顯示高可信 ----
 check("qualityVerdict(0.3) → 需重測", h.qualityVerdict(0.3) === "retest");
 check("qualityVerdict(0.45) → 僅供參考", h.qualityVerdict(0.45) === "reference");

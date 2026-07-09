@@ -37,6 +37,12 @@ const EMOTION_HISTORY_LEN = 8; // 多幀平滑：保留最近 8 幀（5~10 範�
 const BLENDSHAPE_HISTORY_LEN = 8; // blendshape 層平滑：保留最近 8 幀原始係數
 const LOW_CONFIDENCE_HOLD_MIN = 65; // 最高情緒信心低於 65% 時維持上一個穩定結果
 const UI_UPDATE_INTERVAL_MS = 250; // UI 最多每秒 4 次；推論迴圈維持原本即時頻率
+const NEUTRAL_BLENDSHAPE_MARGIN = 0.04; // 個人中性基準外的最小變化量，避免靜止臉殘值觸發情緒
+const NEUTRAL_LOCK_MAX_DELTA = 0.09; // 重要表情係數都接近個人中性基準時鎖定中性
+const NEUTRAL_LOCK_MEAN_DELTA = 0.035;
+const SAD_BROW_MIN = 0.12;
+const SAD_MOUTH_MIN = 0.08;
+const SAD_SINGLE_EVIDENCE_CAP = 0.28;
 const QUALITY_OK_MIN = 0.55; // 品質低於此 → 即使信心高也只能顯示「僅供參考」
 const QUALITY_RETEST_MAX = 0.35; // 品質低於此 → 顯示「需重測」
 const WEAK_EXPRESSION_MAX = 0.25; // 平滑後主要情緒最高分低於此（且非中性）→「表情不明顯」
@@ -240,6 +246,23 @@ const EMOTION_BLENDSHAPE_WEIGHTS = {
   }),
 };
 
+const NEUTRAL_LOCK_BLENDSHAPES = [
+  "browInnerUp",
+  "browDownLeft",
+  "browDownRight",
+  "mouthFrownLeft",
+  "mouthFrownRight",
+  "mouthLowerDownLeft",
+  "mouthLowerDownRight",
+  "mouthSmileLeft",
+  "mouthSmileRight",
+  "mouthPressLeft",
+  "mouthPressRight",
+  "jawOpen",
+  "eyeWideLeft",
+  "eyeWideRight",
+];
+
 // ---- 裝置偵測 ----
 const USER_AGENT = navigator.userAgent || "";
 const IS_ANDROID = /Android/i.test(USER_AGENT);
@@ -433,6 +456,18 @@ function normalizeBlendshapeMap(bs = {}) {
   );
 }
 
+function applyBlendshapeNeutralBaseline(bs = {}, baseline = state.neutralBlendshapeBaseline) {
+  const values = normalizeBlendshapeMap(bs);
+  if (!baseline || typeof baseline !== "object") return values;
+  const base = normalizeBlendshapeMap(baseline);
+  return Object.fromEntries(
+    MEDIAPIPE_BLENDSHAPE_NAMES.map((name) => {
+      if (name === "_neutral") return [name, values[name]];
+      return [name, clamp01(values[name] - base[name] - NEUTRAL_BLENDSHAPE_MARGIN)];
+    })
+  );
+}
+
 function pushBlendshapeHistory(history, blendshapes, maxLen = BLENDSHAPE_HISTORY_LEN) {
   history.push(normalizeBlendshapeMap(blendshapes));
   while (history.length > maxLen) history.shift();
@@ -475,16 +510,63 @@ function weightedBlendshapeScore(bs, weights) {
   return clamp01((positive - 0.35 * inhibitor) * sens);
 }
 
-function blendshapesToWeightedEmotionScores(bs = {}) {
-  const weighted = {
-    happy: weightedBlendshapeScore(bs, EMOTION_BLENDSHAPE_WEIGHTS.happy),
-    angry: weightedBlendshapeScore(bs, EMOTION_BLENDSHAPE_WEIGHTS.angry),
-    sad: weightedBlendshapeScore(bs, EMOTION_BLENDSHAPE_WEIGHTS.sad),
-    surprised: weightedBlendshapeScore(bs, EMOTION_BLENDSHAPE_WEIGHTS.surprised),
+function computeNeutralLock(bs = {}, baseline = state.neutralBlendshapeBaseline) {
+  if (!baseline || typeof baseline !== "object") {
+    return { locked: false, score: 0, maxDelta: null, meanDelta: null };
+  }
+  const adjusted = applyBlendshapeNeutralBaseline(bs, baseline);
+  const deltas = NEUTRAL_LOCK_BLENDSHAPES.map((name) => adjusted[name] || 0);
+  const maxDelta = deltas.length ? Math.max(...deltas) : 0;
+  const meanDelta = deltas.length ? deltas.reduce((sum, v) => sum + v, 0) / deltas.length : 0;
+  const locked = maxDelta <= NEUTRAL_LOCK_MAX_DELTA && meanDelta <= NEUTRAL_LOCK_MEAN_DELTA;
+  const score = locked ? 1 : clamp01(1 - Math.max(maxDelta / 0.24, meanDelta / 0.08));
+  return { locked, score, maxDelta, meanDelta };
+}
+
+function computeSadEvidence(bs = {}, baseline = state.neutralBlendshapeBaseline) {
+  const adjusted = applyBlendshapeNeutralBaseline(bs, baseline);
+  const brow = adjusted.browInnerUp || 0;
+  const mouth = Math.max(
+    adjusted.mouthFrownLeft || 0,
+    adjusted.mouthFrownRight || 0,
+    adjusted.mouthLowerDownLeft || 0,
+    adjusted.mouthLowerDownRight || 0,
+    adjusted.mouthShrugLower || 0
+  );
+  const smile = ((adjusted.mouthSmileLeft || 0) + (adjusted.mouthSmileRight || 0)) / 2;
+  return {
+    brow,
+    mouth,
+    smile,
+    hasRequiredEvidence: brow >= SAD_BROW_MIN && mouth >= SAD_MOUTH_MIN && smile < 0.22,
   };
+}
+
+function blendshapesToWeightedEmotionScores(bs = {}, baseline = state.neutralBlendshapeBaseline) {
+  const adjusted = applyBlendshapeNeutralBaseline(bs, baseline);
+  const weighted = {
+    happy: weightedBlendshapeScore(adjusted, EMOTION_BLENDSHAPE_WEIGHTS.happy),
+    angry: weightedBlendshapeScore(adjusted, EMOTION_BLENDSHAPE_WEIGHTS.angry),
+    sad: weightedBlendshapeScore(adjusted, EMOTION_BLENDSHAPE_WEIGHTS.sad),
+    surprised: weightedBlendshapeScore(adjusted, EMOTION_BLENDSHAPE_WEIGHTS.surprised),
+  };
+  const sadEvidence = computeSadEvidence(bs, baseline);
+  if (!sadEvidence.hasRequiredEvidence) {
+    weighted.sad = Math.min(weighted.sad, SAD_SINGLE_EVIDENCE_CAP);
+  } else {
+    weighted.sad = Math.max(weighted.sad, clamp01(sadEvidence.brow * 0.55 + sadEvidence.mouth * 0.8));
+  }
   const activity = Math.max(weighted.happy, weighted.angry, weighted.sad, weighted.surprised);
   const neutralPrior = clamp01(Number(bs?._neutral || 0));
-  weighted.neutral = clamp01(Math.max(neutralPrior, 1 - activity * 2.4));
+  const neutralLock = computeNeutralLock(bs, baseline);
+  weighted.neutral = clamp01(Math.max(neutralPrior, neutralLock.score, 1 - activity * 2.4));
+  if (neutralLock.locked) {
+    weighted.happy *= 0.2;
+    weighted.angry *= 0.2;
+    weighted.sad *= 0.2;
+    weighted.surprised *= 0.2;
+    weighted.neutral = Math.max(weighted.neutral, 0.95);
+  }
   return weighted;
 }
 
@@ -777,8 +859,10 @@ const state = {
   validationSamples: [],
   sensitivity: 3,
   neutralBaseline: null,
+  neutralBlendshapeBaseline: null,
   calibratingNeutral: false,
   calibrationSamples: [],
+  calibrationBlendshapeSamples: [],
   calibrationEndsAt: 0,
   burstCapturing: false,
   burstCount: 0,
@@ -1802,7 +1886,7 @@ async function detectEmotion(now = performance.now()) {
 
   // 校正中：累積中性基準，期間不更新情緒判斷。
   if (state.calibratingNeutral) {
-    captureCalibrationFrame(signals, now);
+    captureCalibrationFrame(signals, smoothedBlendshapes, now);
     return;
   }
 
@@ -2151,13 +2235,18 @@ function startNeutralCalibration() {
   }
   state.calibratingNeutral = true;
   state.calibrationSamples = [];
+  state.calibrationBlendshapeSamples = [];
   state.calibrationEndsAt = performance.now() + 2000;
   calibrateNeutralButton.classList.add("is-calibrating");
   calibrationStatus.textContent = "校正中…請保持面無表情 2 秒。";
 }
 
-function captureCalibrationFrame(signals, now) {
+function captureCalibrationFrame(signals, blendshapesOrNow, maybeNow) {
+  const hasBlendshapes = blendshapesOrNow && typeof blendshapesOrNow === "object";
+  const blendshapes = hasBlendshapes ? blendshapesOrNow : null;
+  const now = hasBlendshapes ? maybeNow : blendshapesOrNow;
   state.calibrationSamples.push(signals);
+  if (blendshapes) state.calibrationBlendshapeSamples.push(normalizeBlendshapeMap(blendshapes));
   const remaining = Math.max(0, state.calibrationEndsAt - now);
   emotionLabel.textContent = "校正中";
   qualityLabel.textContent = "保持面無表情";
@@ -2169,7 +2258,9 @@ function finishNeutralCalibration() {
   state.calibratingNeutral = false;
   calibrateNeutralButton.classList.remove("is-calibrating");
   const samples = state.calibrationSamples;
+  const blendshapeSamples = state.calibrationBlendshapeSamples;
   state.calibrationSamples = [];
+  state.calibrationBlendshapeSamples = [];
   if (samples.length < 5) {
     calibrationStatus.textContent = "校正樣本不足，請讓臉保持在畫面中再試一次。";
     return;
@@ -2181,12 +2272,16 @@ function finishNeutralCalibration() {
     base[k] = vals[Math.floor(vals.length / 2)];
   }
   state.neutralBaseline = base;
+  if (blendshapeSamples.length >= 5) {
+    state.neutralBlendshapeBaseline = medianFilterBlendshapes(blendshapeSamples);
+  }
   saveTuningPrefs();
   calibrationStatus.textContent = "已完成中性校正：現在對細微表情更敏感，靜止臉也更不易誤判。";
 }
 
 function clearNeutralCalibration() {
   state.neutralBaseline = null;
+  state.neutralBlendshapeBaseline = null;
   saveTuningPrefs();
   calibrationStatus.textContent = "已清除校正，恢復預設靈敏度判斷。";
 }
@@ -2199,6 +2294,9 @@ function loadTuningPrefs() {
       if (p.sensitivity >= 1 && p.sensitivity <= 5) state.sensitivity = p.sensitivity;
       if (p.neutralBaseline && typeof p.neutralBaseline === "object") {
         state.neutralBaseline = p.neutralBaseline;
+      }
+      if (p.neutralBlendshapeBaseline && typeof p.neutralBlendshapeBaseline === "object") {
+        state.neutralBlendshapeBaseline = p.neutralBlendshapeBaseline;
       }
     }
   } catch {}
@@ -2213,7 +2311,11 @@ function saveTuningPrefs() {
   try {
     localStorage.setItem(
       "emotion-tuning-v16",
-      JSON.stringify({ sensitivity: state.sensitivity, neutralBaseline: state.neutralBaseline })
+      JSON.stringify({
+        sensitivity: state.sensitivity,
+        neutralBaseline: state.neutralBaseline,
+        neutralBlendshapeBaseline: state.neutralBlendshapeBaseline,
+      })
     );
   } catch {}
 }
@@ -4073,6 +4175,9 @@ window.__emotionAppTestHooks = {
   EMOTION_BLENDSHAPE_WEIGHTS,
   blendshapesToExpressions,
   blendshapesToWeightedEmotionScores,
+  applyBlendshapeNeutralBaseline,
+  computeNeutralLock,
+  computeSadEvidence,
   pushBlendshapeHistory,
   medianFilterBlendshapes,
   computeHeadPoseTrust,
@@ -4081,6 +4186,7 @@ window.__emotionAppTestHooks = {
   deriveSignals,
   signalsToExpressions,
   setBaselineForTest: (b) => { state.neutralBaseline = b; },
+  setBlendshapeBaselineForTest: (b) => { state.neutralBlendshapeBaseline = b; },
   setSensitivityForTest: (s) => { state.sensitivity = s; },
   assessFaceQuality,
   toRoundedPercentages,
