@@ -89,6 +89,28 @@ for (let i = 0; i < 20; i++) h.pushEmotionHistory(capHist, { happy: i / 20 });
 check("歷史長度上限 8 幀", capHist.length === 8);
 check("空歷史 → null", h.medianFilterScores([]) === null);
 
+// ---- 2b) 52 個 blendshape 加權 + blendshape 層 Temporal Smoothing ----
+const makeBlendshapeMap = (overrides = {}) =>
+  Object.fromEntries(h.MEDIAPIPE_BLENDSHAPE_NAMES.map((name) => [name, overrides[name] ?? 0]));
+check("MediaPipe blendshape 名單固定為 52 個", h.MEDIAPIPE_BLENDSHAPE_NAMES.length === 52);
+check("喜/怒/哀/驚權重都覆蓋 52 個 blendshape",
+  ["happy", "angry", "sad", "surprised"].every((key) =>
+    h.MEDIAPIPE_BLENDSHAPE_NAMES.every((name) => Object.prototype.hasOwnProperty.call(h.EMOTION_BLENDSHAPE_WEIGHTS[key], name))));
+const weightedHappy = h.blendshapesToWeightedEmotionScores(makeBlendshapeMap({
+  mouthSmileLeft: 0.9, mouthSmileRight: 0.9, cheekSquintLeft: 0.45, cheekSquintRight: 0.45,
+}));
+check("52 blendshape 加權：笑臉樣本 happy 最高", weightedHappy.happy > 0.65 && weightedHappy.happy > weightedHappy.angry && weightedHappy.happy > weightedHappy.sad);
+const weightedAngry = h.blendshapesToWeightedEmotionScores(makeBlendshapeMap({
+  browDownLeft: 0.82, browDownRight: 0.82, mouthPressLeft: 0.5, mouthPressRight: 0.5, noseSneerLeft: 0.35, noseSneerRight: 0.35,
+}));
+check("52 blendshape 加權：皺眉抿嘴樣本 angry 最高", weightedAngry.angry > 0.55 && weightedAngry.angry > weightedAngry.happy && weightedAngry.angry > weightedAngry.sad);
+const bsHist = [];
+for (const smile of [0.8, 0.8, 0.05, 0.8, 0.8, 0.8, 0.8, 0.8, 0.1]) {
+  h.pushBlendshapeHistory(bsHist, makeBlendshapeMap({ mouthSmileLeft: smile, mouthSmileRight: smile }));
+}
+const smoothedBs = h.medianFilterBlendshapes(bsHist);
+check("blendshape 層最近 8 幀平滑：單幀低 smile 不拉低中位數", bsHist.length === 8 && smoothedBs.mouthSmileLeft === 0.8 && smoothedBs.mouthSmileRight === 0.8);
+
 // ---- 3) 高 confidence 但品質差 → 不可顯示高可信 ----
 check("qualityVerdict(0.3) → 需重測", h.qualityVerdict(0.3) === "retest");
 check("qualityVerdict(0.45) → 僅供參考", h.qualityVerdict(0.45) === "reference");
@@ -100,6 +122,17 @@ const goodGate = h.computeQualityGate({ faceSizeRatio: 0.45, centerX: 0.5, cente
 check("品質好 gate ≥ 0.9", goodGate.quality >= 0.9);
 check("conf 90 + 品質好 + 穩定 + margin 大 → final ≥ 55 且 verdict ok",
   h.computeFinalConfidence(90, goodGate.quality, 1, 0.4) >= 55 && h.qualityVerdict(goodGate.quality) === "ok");
+
+// ---- 4b) Head Pose / 低信心保持 / UI 4Hz 限速 ----
+check("Head Pose 正面 trust 為 1", h.computeHeadPoseTrust({ yaw: 0.05, pitch: 0.05, roll: 0.05 }) === 1);
+check("Head Pose 側臉/低頭/歪頭會降低可信度", h.computeHeadPoseTrust({ yaw: 0.42, pitch: 0.32, roll: 0.3 }) < 0.55);
+check("Quality gate 納入 pitch / roll 降權",
+  h.computeQualityGate({ faceSizeRatio: 0.45, centerX: 0.5, centerY: 0.5, faceLuma: 0.5, yaw: 0.05, pitch: 0.32, roll: 0.3 }).quality < goodGate.quality);
+const stableHappy = { key: "happy", label: "喜", confidence: 82, confidenceLevel: "高信心", isUncertain: false, auxiliary: "無", rawTop: { key: "happy" } };
+const lowAngry = { key: "angry", label: "怒", confidence: 64, confidenceLevel: "中信心", isUncertain: false, auxiliary: "無", rawTop: { key: "angry" } };
+check("最高情緒 confidence < 0.65 時維持上一個穩定結果", h.holdLowConfidenceDecision(stableHappy, lowAngry).key === "happy");
+check("最高情緒 confidence ≥ 0.65 時可更新候選結果", h.holdLowConfidenceDecision(stableHappy, { ...lowAngry, confidence: 65 }).key === "angry");
+check("UI 更新限速為每秒 4 次", h.shouldUpdateUi(0, 0) === true && h.shouldUpdateUi(200, 0) === false && h.shouldUpdateUi(250, 0) === true);
 
 // ---- 5) 短暫一幀跳動 → 不立即切換；連續 5 次穩定 → 才允許切換 ----
 h.resetDetectionStateForTest();
