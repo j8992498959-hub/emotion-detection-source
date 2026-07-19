@@ -2,18 +2,18 @@
 
 ## 電腦本機測試
 
-1. 開啟 `C:\Users\user\Documents\情緒辨識`。
-2. 在 `start-local-test.ps1` 上按右鍵，選「使用 PowerShell 執行」。
-3. 瀏覽器會自動開啟 `http://127.0.0.1:4173/`。
-4. 測試完成後，回到 PowerShell 視窗按 `Ctrl+C` 停止。
-
-如果 Windows 阻擋指令碼，請改用 PowerShell 開啟此資料夾後執行：
+1. 用 PowerShell 開啟 `_source-v16-6-13`。
+2. 啟動本機靜態伺服器：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\start-local-test.ps1
+python -m http.server 4173
 ```
+3. 瀏覽器開啟 `http://127.0.0.1:4173/`。
+4. 測試完成後回到 PowerShell 按 `Ctrl+C`。
 
-此腳本會優先使用 Python；若電腦沒有 Python，會改用 Node.js。兩者都沒有時，請先安裝 Python。
+## 自動測試
+
+使用 Node.js 依序執行：`test-compat.mjs`（53）、`test-accuracy.mjs`（51）、`test-maintenance.mjs`（42）、`test-acceptance.mjs`（25）、`test-reacquire.mjs`、`test-blur.mjs`、`replay-test.mjs`、`test-release-guards.mjs` 與 `diag-run.mjs`。
 
 ## 電腦檢查項目
 
@@ -42,7 +42,7 @@ powershell -ExecutionPolicy Bypass -File .\start-local-test.ps1
 2. 依序做出微笑、生氣、難過、驚訝或開心張口的表情。
 3. 「目前情緒」會顯示：喜、怒、哀、樂。
 
-注意：MVP 使用現成表情模型，其中「樂」目前對應模型的 surprised 類別，所以它比較像「驚喜、興奮」的表情。
+注意：目前使用 MediaPipe blendshape 規則；「樂」需要微笑同時搭配張嘴或睜眼，單一 surprised 訊號不會直接判成「樂」。
 
 ### 4. 信心分數
 
@@ -54,7 +54,8 @@ powershell -ExecutionPolicy Bypass -File .\start-local-test.ps1
 
 1. 開始辨識後，把鏡頭移開臉部。
 2. 畫面提示應顯示「沒有偵測到人臉」。
-3. 回到人臉畫面後，應恢復情緒與信心分數。
+3. 回到人臉畫面後，應進入 Re-acquire Stabilizer：等待連續 5 幀 Landmark 穩定，該 5 幀保留先前穩定情緒且不新增歷史或 CSV。
+4. 下一幀才應恢復情緒與信心分數更新。
 
 ### 6. 離線使用
 
@@ -137,7 +138,7 @@ powershell -ExecutionPolicy Bypass -File .\start-local-test.ps1
 
 ## iPhone Safari 加入主畫面簡版
 
-1. 將此資料夾部署到 HTTPS 網址，例如 GitHub Pages、Netlify、Vercel 或公司內部 HTTPS 主機。
+1. 確認正式站使用 GitHub Pages，Pages Source 為 `gh-pages / (root)`。
 2. 用 iPhone Safari 開啟該 HTTPS 網址。
 3. 按 Safari 下方的分享按鈕。
 4. 選「加入主畫面」。
