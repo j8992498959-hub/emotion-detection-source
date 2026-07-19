@@ -1,7 +1,4 @@
-const CACHE_NAME = "emotion-mvp-v16-6-13";
-const TASKS_VISION_BASE = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35";
-const FACE_MODEL_URL =
-  "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const CACHE_NAME = "emotion-mvp-v16-6-13-offline-1";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -13,21 +10,20 @@ const APP_SHELL = [
   "./icons/icon-192.png",
   "./icons/icon-512.png",
 ];
-// 預先嘗試快取的跨網域資源（其餘 wasm 變體由執行期快取補上）。
-const MODEL_ASSETS = [
-  `${TASKS_VISION_BASE}/vision_bundle.mjs`,
-  FACE_MODEL_URL,
-  `${TASKS_VISION_BASE}/wasm/vision_wasm_internal.js`,
-  `${TASKS_VISION_BASE}/wasm/vision_wasm_internal.wasm`,
+// FilesetResolver.forVisionTasks() 依瀏覽器 SIMD 能力選擇其中一組 wasm loader。
+const RUNTIME_ASSETS = [
+  "./vendor/mediapipe/vision_bundle.mjs",
+  "./vendor/mediapipe/wasm/vision_wasm_internal.js",
+  "./vendor/mediapipe/wasm/vision_wasm_internal.wasm",
+  "./vendor/mediapipe/wasm/vision_wasm_nosimd_internal.js",
+  "./vendor/mediapipe/wasm/vision_wasm_nosimd_internal.wasm",
+  "./models/face_landmarker.task",
 ];
+const PRECACHE_ASSETS = [...APP_SHELL, ...RUNTIME_ASSETS];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      await cache.addAll(APP_SHELL);
-      // 模型較大且來自 CDN，用 allSettled 避免單一檔案失敗導致整個安裝失敗。
-      await Promise.allSettled(MODEL_ASSETS.map((asset) => cache.add(asset)));
-    })
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS))
   );
   self.skipWaiting();
 });
@@ -44,11 +40,7 @@ self.addEventListener("activate", (event) => {
 });
 
 function isModelAsset(url) {
-  return (
-    url.startsWith(TASKS_VISION_BASE) ||
-    url === FACE_MODEL_URL ||
-    /tasks-vision|mediapipe|face_landmarker|vision_wasm|\.task(\?|$)/i.test(url)
-  );
+  return RUNTIME_ASSETS.some((asset) => url.endsWith(asset.slice(1)));
 }
 
 self.addEventListener("fetch", (event) => {
@@ -82,7 +74,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 2) face-api 程式庫與模型檔（跨網域、內容不變）：快取優先，背景補快取。
+  // 2) 本機 MediaPipe runtime 與模型：快取優先，背景補快取。
   if (isModelAsset(request.url)) {
     event.respondWith(
       caches.match(request).then((cached) => {
