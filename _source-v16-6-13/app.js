@@ -1436,16 +1436,8 @@ async function loadModels() {
 
   showModelLoading();
 
-  const cached = await areModelAssetsCached();
-  if (!navigator.onLine && !cached) {
-    throw new Error("MODEL_NOT_CACHED_OFFLINE");
-  }
-
   const vision = await waitForVisionModule();
   if (!vision) {
-    if (!navigator.onLine) {
-      throw new Error("MODEL_NOT_CACHED_OFFLINE");
-    }
     throw new Error("MODEL_SCRIPT_NOT_READY");
   }
 
@@ -1620,12 +1612,6 @@ function showModelLoading() {
   qualityLabel.textContent = "等待模型";
   hintText.textContent = "模型載入中";
   statusText.textContent = "正在從本機離線封裝載入模型；Service Worker 會快取完整 runtime。";
-}
-
-async function areModelAssetsCached() {
-  if (!("caches" in window)) return false;
-  const matches = await Promise.all(OFFLINE_REQUIRED_ASSETS.map((asset) => caches.match(asset)));
-  return matches.every(Boolean);
 }
 
 async function cacheModelAssets() {

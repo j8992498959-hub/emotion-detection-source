@@ -25,7 +25,7 @@
     <script>
       // 模組載入失敗（離線且未快取、或被封鎖）時通知 app.js。
       window.addEventListener("error", function (e) {
-        if (e?.target?.tagName === "SCRIPT" && String(e.target.src || "").includes("tasks-vision")) {
+        if (e?.target?.tagName === "SCRIPT" && (e.target.type === "module" || String(e.target.src || "").includes("vision_bundle.mjs"))) {
           window.dispatchEvent(new Event("mpvision-error"));
         }
       }, true);

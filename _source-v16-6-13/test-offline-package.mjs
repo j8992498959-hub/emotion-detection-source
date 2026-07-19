@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const packageRoot = path.resolve(process.argv[2] || here);
@@ -31,6 +32,7 @@ function listFiles(root, prefix = "") {
 }
 
 const runtimeFiles = ["index.html", "app.js", "sw.js"];
+const firstPartyRuntimeFiles = ["index.html", "app.js", "sw.js", "manifest.webmanifest", "styles.css"];
 const runtimeAssets = [
   "vendor/mediapipe/vision_bundle.mjs",
   "vendor/mediapipe/wasm/vision_wasm_internal.js",
@@ -63,9 +65,21 @@ for (const runtimeFile of runtimeFiles) {
   }
 }
 
+for (const runtimeFile of firstPartyRuntimeFiles) {
+  if (!exists(runtimeFile)) {
+    check(`存在第一方 runtime 檔案：${runtimeFile}`, false);
+    continue;
+  }
+  check(
+    `${runtimeFile} 不含絕對外部 URL`,
+    !/https?:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::\d+)?(?:[/?#]|$)/.test(read(runtimeFile))
+  );
+}
+
 if (exists("index.html")) {
   const index = read("index.html");
   check("index.html 匯入本機 vision bundle", index.includes('from "./vendor/mediapipe/vision_bundle.mjs"'));
+  check("index.html 的本機 module 載入失敗會發出 mpvision-error", index.includes('e.target.type === "module"'));
 }
 if (exists("app.js")) {
   const app = read("app.js");
@@ -116,20 +130,92 @@ const localReferences = [
   ["index.html", "manifest.webmanifest"],
   ["index.html", "icons/icon.svg"],
   ["index.html", "icons/icon-180.png"],
+  ["index.html", "vendor/mediapipe/vision_bundle.mjs"],
+  ["manifest.webmanifest", "icons/icon.svg"],
+  ["manifest.webmanifest", "icons/icon-180.png"],
+  ["manifest.webmanifest", "icons/icon-192.png"],
+  ["manifest.webmanifest", "icons/icon-512.png"],
   ["app.js", "vendor/mediapipe/vision_bundle.mjs"],
-  ["app.js", "vendor/mediapipe/wasm/vision_wasm_internal.js"],
-  ["app.js", "vendor/mediapipe/wasm/vision_wasm_internal.wasm"],
-  ["app.js", "vendor/mediapipe/wasm/vision_wasm_nosimd_internal.js"],
-  ["app.js", "vendor/mediapipe/wasm/vision_wasm_nosimd_internal.wasm"],
+  ["app.js", "vendor/mediapipe/wasm"],
   ["app.js", "models/face_landmarker.task"],
+  ["sw.js", "vendor/mediapipe/vision_bundle.mjs"],
+  ["sw.js", "vendor/mediapipe/wasm/vision_wasm_internal.js"],
+  ["sw.js", "vendor/mediapipe/wasm/vision_wasm_internal.wasm"],
+  ["sw.js", "vendor/mediapipe/wasm/vision_wasm_nosimd_internal.js"],
+  ["sw.js", "vendor/mediapipe/wasm/vision_wasm_nosimd_internal.wasm"],
+  ["sw.js", "models/face_landmarker.task"],
 ];
 for (const [source, target] of localReferences) {
-  check(`${source} 的本機參照存在：${target}`, exists(target));
+  const sourceText = exists(source) ? read(source) : "";
+  check(`${source} 的本機參照存在：${target}`, exists(target) && sourceText.includes(target));
 }
+
+async function verifyFreshOfflineBootstrap() {
+  if (!exists("app.js")) {
+    check("新鮮離線設定仍嘗試本機 FilesetResolver", false);
+    return;
+  }
+  let filesetBase = null;
+  const elements = {};
+  const makeElement = (id = "") => ({
+    id, hidden: false, disabled: false, width: 640, height: 480, value: "", selectedOptions: [], style: {}, dataset: {},
+    readyState: 4, videoWidth: 640, videoHeight: 480, paused: false,
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    addEventListener() {}, removeEventListener() {}, append() {}, appendChild() {}, remove() {}, click() {},
+    setAttribute() {}, getAttribute() { return null; }, querySelector() { return makeElement(); }, querySelectorAll() { return []; },
+    getContext() { return new Proxy({}, { get: () => () => ({}) }); },
+    getBoundingClientRect() { return { width: 640, height: 480, top: 0, left: 0 }; }, play() { return Promise.resolve(); },
+  });
+  const documentStub = {
+    querySelector(selector) { const id = selector.startsWith("#") ? selector.slice(1) : selector; return elements[id] ||= makeElement(id); },
+    getElementById(id) { return this.querySelector(`#${id}`); }, createElement() { return makeElement(); }, addEventListener() {},
+    body: makeElement("body"), visibilityState: "visible",
+  };
+  const cache = { match: async () => undefined, add: async () => {}, addAll: async () => {}, put: async () => {} };
+  const cachesStub = { match: async () => undefined, open: async () => cache, keys: async () => [] };
+  const vision = {
+    FilesetResolver: { forVisionTasks: async (base) => { filesetBase = base; return {}; } },
+    FaceLandmarker: { createFromOptions: async () => ({ close() {} }) },
+  };
+  const windowStub = {
+    MPVision: vision, caches: cachesStub, devicePixelRatio: 2, screen: { width: 1179, height: 2556 },
+    location: { href: "http://127.0.0.1:4173/", reload() {} },
+    matchMedia() { return { matches: false, addEventListener() {}, addListener() {} }; },
+    addEventListener() {}, removeEventListener() {}, setInterval() { return 0; }, clearInterval() {},
+    setTimeout() { return 0; }, clearTimeout() {}, requestAnimationFrame() { return 0; }, cancelAnimationFrame() {},
+  };
+  windowStub.window = windowStub;
+  const navigatorStub = {
+    onLine: false, userAgent: "Mozilla/5.0", language: "zh-TW", standalone: false,
+    serviceWorker: { register: async () => ({ active: {} }), ready: Promise.resolve({}), getRegistration: async () => ({ active: {} }) },
+    mediaDevices: { enumerateDevices: async () => [], getUserMedia: async () => ({}) },
+  };
+  const storage = { getItem() { return null; }, setItem() {}, removeItem() {} };
+  const sandbox = {
+    console, window: windowStub, document: documentStub, navigator: navigatorStub, caches: cachesStub, localStorage: storage,
+    performance: { now: () => Date.now() }, requestAnimationFrame: windowStub.requestAnimationFrame, cancelAnimationFrame: windowStub.cancelAnimationFrame,
+    setInterval: windowStub.setInterval, clearInterval: windowStub.clearInterval, setTimeout: windowStub.setTimeout, clearTimeout: windowStub.clearTimeout,
+    matchMedia: windowStub.matchMedia, URL, Blob: class { constructor() {} }, Event: class { constructor(type) { this.type = type; } },
+    fetch: async () => ({ ok: true, clone() { return {}; } }),
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.self = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(`${read("app.js")}\n;globalThis.__offlineLoadModels = loadModels;`, sandbox, { filename: "app.js" });
+  let error = null;
+  try {
+    await sandbox.__offlineLoadModels();
+  } catch (caught) {
+    error = caught;
+  }
+  check("新鮮離線設定不拋出 MODEL_NOT_CACHED_OFFLINE", !String(error?.message || error).includes("MODEL_NOT_CACHED_OFFLINE"));
+  check("新鮮離線設定仍嘗試本機 FilesetResolver", filesetBase === "./vendor/mediapipe/wasm");
+}
+
+await verifyFreshOfflineBootstrap();
 
 if (process.argv[2]) {
   const allowed = new Set([
-    "_redirects",
     "index.html",
     "styles.css",
     "app.js",
@@ -145,6 +231,7 @@ if (process.argv[2]) {
   const unexpected = files.filter((file) => !allowed.has(file));
   const missing = [...allowed].filter((file) => !files.includes(file));
   check("staging package 只包含 allowlisted runtime/licensing 檔案", unexpected.length === 0 && missing.length === 0);
+  check("staging package 不含 Netlify _redirects 設定", !files.includes("_redirects"));
   check("staging package 不含 tests、Markdown、docs 或 fixtures", !files.some((file) => /(^|\/)(?:docs|fixtures)(\/|$)|(?:^|\/)test-[^/]+\.mjs$|\.md$/i.test(file)));
 }
 
