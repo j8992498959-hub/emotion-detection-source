@@ -1,16 +1,8 @@
-# v16 原型：MediaPipe blendshape 引擎（獨立測試版）
+# v16：MediaPipe blendshape 引擎版本演進
 
-v16-2 觸發靈敏度已調校（中等強度即可觸發），並確認 Android 可用。
+目前主模型為 Google MediaPipe Face Landmarker 0.10.35（輸出 478 點特徵與 52 個 blendshape 表情係數）。目前正式站：GitHub Pages，來源固定為 `gh-pages / (root)`；來源 branch 的功能 PR 不直接修改正式站，也不自動部署。
 
-這是一個**獨立的實驗版本**，把情緒辨識的引擎從 face-api 換成 Google MediaPipe
-Face Landmarker（輸出 478 點特徵 + 52 個 blendshape 表情係數）。
-
-## 重要：請部署到「新的」網址，不要覆蓋 v15
-
-v15 是你目前正常運作的版本，請保持線上不動，當作後備。
-這個原型請開一個**新的 Netlify 站台 / 新網址**來放，例如新建一個 Netlify site，
-把本資料夾整包（含 `icons/`）上傳，取得另一個 `https://....netlify.app`。
-兩個版本互不影響：v16 用的快取名稱是 `emotion-mvp-v16`，與 v15 分開。
+本文件保留 v16 從原型到目前正式基線的版本演進。下方早期章節中的舊版比較、舊部署問題與當時驗收結果都屬歷史紀錄，不再是目前的操作指引；目前部署與安裝請以 `README.md`、`PROJECT_HANDOFF.md` 與 `INSTALL_IPHONE.md` 為準。
 
 ## 這版和 v15 的差別
 

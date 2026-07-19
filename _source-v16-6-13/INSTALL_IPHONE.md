@@ -8,40 +8,17 @@
 
 iPhone Safari 只有在安全環境下才允許網頁使用相機。正式手機測試請使用 `https://` 網址。電腦本機的 `http://127.0.0.1` 只適合電腦瀏覽器測試，不適合 iPhone。
 
-## 部署方式 A：GitHub Pages
+## 目前部署：GitHub Pages
 
-1. 建立一個 GitHub repository。
-2. 將此資料夾內的檔案上傳到 repository 根目錄：
-   - `index.html`
-   - `app.js`
-   - `styles.css`
-   - `sw.js`
-   - `manifest.webmanifest`
-   - `icons/`
-   - `README.md`
-   - `TESTING.md`
-   - `INSTALL_IPHONE.md`
-3. 到 repository 的 Pages 設定。
-4. 選擇從 main branch 的根目錄發布。
-5. 等待 GitHub Pages 產生 `https://...github.io/.../` 網址。
-6. 用 iPhone Safari 開啟該 HTTPS 網址。
+正式站由 GitHub Pages 提供，Pages Source 固定為 `gh-pages` branch 的 `/ (root)`。一般功能 branch 與 Pull Request 不會自動部署，也不應直接修改 `gh-pages`。
 
-## 部署方式 B：Netlify
+已獲得部署授權時才依下列方式發布：
 
-1. 登入 Netlify。
-2. 選擇新增網站。
-3. 將整個資料夾拖曳上傳，或連接 Git repository。
-4. 發布後取得 Netlify 提供的 `https://...netlify.app` 網址。
-5. 用 iPhone Safari 開啟該 HTTPS 網址。
-
-## 部署方式 C：Vercel
-
-1. 登入 Vercel。
-2. 新增 Project。
-3. 匯入 Git repository。
-4. 因為這是靜態網站，不需要額外 build command。
-5. 發布後取得 Vercel 提供的 `https://...vercel.app` 網址。
-6. 用 iPhone Safari 開啟該 HTTPS 網址。
+1. 確認來源 branch 的全部自動測試與真機驗收均通過。
+2. 由維護者將已驗證內容同步到 `gh-pages`。
+3. 到 repository 的 Pages 設定確認 Source 仍為 `gh-pages / (root)`。
+4. 等待既有 `https://...github.io/.../` 網址更新。
+5. 用 iPhone Safari 開啟該 HTTPS 網址並核對版本與離線快取。
 
 ## iPhone Safari 第一次開啟
 
@@ -69,9 +46,9 @@ iPhone Safari 只有在安全環境下才允許網頁使用相機。正式手機
 - App 頁面與樣式
 - PWA manifest
 - App 圖示
-- face-api.js 程式庫
-- 人臉偵測模型
-- 情緒辨識模型
+- MediaPipe Tasks Vision 0.10.35 與 WASM
+- MediaPipe `face_landmarker.task`
+- 本機 blendshape 情緒映射程式
 
 完成快取後，可切到飛航模式再開啟測試。如果模型尚未成功下載就離線，頁面會顯示「模型尚未下載」，此時需要重新連網載入一次。
 

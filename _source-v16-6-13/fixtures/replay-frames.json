@@ -1,0 +1,14 @@
+[
+  { "timestampMs": 0, "inferenceMs": 18, "facePresent": true, "landmarksStable": true, "faceQuality": 0.88, "emotionConfidence": 0.78, "emotion": "neutral" },
+  { "timestampMs": 100, "inferenceMs": 20, "facePresent": true, "landmarksStable": true, "faceQuality": 0.9, "emotionConfidence": 0.8, "emotion": "neutral" },
+  { "timestampMs": 200, "inferenceMs": 17, "facePresent": false, "landmarksStable": false, "faceQuality": null, "emotionConfidence": null, "emotion": null },
+  { "timestampMs": 300, "inferenceMs": 19, "facePresent": false, "landmarksStable": false, "faceQuality": null, "emotionConfidence": null, "emotion": null },
+  { "timestampMs": 400, "inferenceMs": 23, "facePresent": true, "landmarksStable": true, "faceQuality": 0.72, "emotionConfidence": null, "emotion": "happy" },
+  { "timestampMs": 500, "inferenceMs": 21, "facePresent": true, "landmarksStable": true, "faceQuality": 0.76, "emotionConfidence": null, "emotion": "happy" },
+  { "timestampMs": 600, "inferenceMs": 22, "facePresent": true, "landmarksStable": true, "faceQuality": 0.8, "emotionConfidence": null, "emotion": "happy" },
+  { "timestampMs": 700, "inferenceMs": 20, "facePresent": true, "landmarksStable": true, "faceQuality": 0.82, "emotionConfidence": null, "emotion": "happy" },
+  { "timestampMs": 800, "inferenceMs": 24, "facePresent": true, "landmarksStable": true, "faceQuality": 0.85, "emotionConfidence": null, "emotion": "happy" },
+  { "timestampMs": 900, "inferenceMs": 19, "facePresent": true, "landmarksStable": true, "faceQuality": 0.87, "emotionConfidence": null, "emotion": "happy" },
+  { "timestampMs": 1000, "inferenceMs": 18, "facePresent": true, "landmarksStable": true, "faceQuality": 0.89, "emotionConfidence": 0.77, "emotion": "happy" },
+  { "timestampMs": 1100, "inferenceMs": 21, "facePresent": true, "landmarksStable": true, "faceQuality": 0.9, "emotionConfidence": 0.79, "emotion": "happy" }
+]

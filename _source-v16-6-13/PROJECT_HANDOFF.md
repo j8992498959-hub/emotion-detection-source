@@ -4,25 +4,19 @@
 
 ## 一句話現況
 
-端上(瀏覽器端)情緒辨識 PWA，判斷喜/怒/哀/樂。目前同時維護兩條線：
-已部署的 v15（穩定後備）與 v16 原型（換引擎、實驗中）。
+端上（瀏覽器端）情緒辨識 PWA，判斷喜／怒／哀／樂。主模型是 MediaPipe Face Landmarker 0.10.35；目前正式站：GitHub Pages，發布來源為 `gh-pages` branch 根目錄。
 
 ## 硬限制（每次改動都要遵守）
 
 - 不付費、不使用付費 API。
 - 不重新訓練模型。
 - 影像不上傳，全部在裝置端處理。
-- 不破壞已成功部署的 v15。
+- 不更換 MediaPipe 模型版本或改回舊引擎。
+- 一般功能 PR 不修改 `gh-pages`，不自動部署正式站。
 
-## 兩條線
+## 目前正式基線
 
-### v15（正式 / 後備，不要動）
-- 引擎：face-api.js（TinyFaceDetector + tiny landmark + 表情模型）。
-- 已部署於 Netlify（正式網址）。快取名稱 `emotion-mvp-v15`。
-- 具備：iPhone Safari 可用、加入主畫面、離線、CSV 匯出、Android 相容、
-  landmark 對齊與側臉角度、光線/距離/側臉品質提示。
-
-### v16（原型 / 實驗，獨立測試網址，不可覆蓋 v15）
+### v16-6-13（MediaPipe）
 - 引擎：MediaPipe Face Landmarker（@mediapipe/tasks-vision@0.10.35），
   輸出 478 點 + 52 個 blendshape；主執行緒載入（避開 iOS Worker 限制）；
   GPU 不穩自動退回 CPU。
@@ -84,15 +78,14 @@
 2. iPhone 17 Pro 與一支 Android 完整實機驗收（穩定性、效能/發熱、離線、加入主畫面）。
    可用 v16-6 的「實機驗收面板」逐機確認：離線就緒燈、是否已以 App 模式執行、
    FPS/延遲/是否掉進 CPU 相容模式，並「匯出驗收報告」逐機留存對照。
-3. 判定 v16 是否升為正式版；若 iPhone Safari 不穩或太慢，退回 v15 + 差距門檻。
+3. 驗證 Re-acquire 五幀等待、blurScore、安全降級與 Replay 指標是否和 iPhone／Android 真機觀察一致。
 
 ## 部署方式
 
-- 把對應 zip 解壓縮，整包（含 icons/ 與根目錄的 `_redirects`）上傳到 Netlify。
-- `_redirects`（v16-6-6 起）必須在發佈根目錄，提供「任何路徑找不到就回 index.html」的 fallback，
-  避免手機/從主畫面啟動時出現 Netlify 404。整包上傳即在根，無需額外設定。
-- v16 請用「另一個」Netlify 網址，不要覆蓋 v15 正式站。
-- 每次改動會升快取名稱（例如 v16-6-6），覆蓋上傳後重整即可生效。
+- 正式站使用 GitHub Pages，來源固定為 `gh-pages` branch 的 `/ (root)`。
+- 功能開發先在來源 branch 完成測試並建立 Pull Request；PR 不直接修改或合併 `gh-pages`。
+- 只有收到明確部署指示後，才另行同步已驗證內容到 `gh-pages`；不得由一般功能提交自動部署。
+- PWA 快取版本與模型版本的變更都必須另外審查，本次功能不調整。
 
 ## 與 Claude 協作的提醒
 
@@ -102,6 +95,6 @@
 ## 檔案清單（原始碼）
 
 index.html / app.js / styles.css / sw.js / manifest.webmanifest / icons/
-本機工具（不影響 PWA 運作）：test-acceptance.mjs（純函式測試 25 項）、test-compat.mjs（相容性/降級測試 18 項）、
-diag-run.mjs（頂層執行回歸防護）、analyze-signals.mjs（門檻校準離線分析，待辦#1）。
+本機工具（不影響 PWA 運作）：test-acceptance.mjs（25 項）、test-compat.mjs（53 項）、test-accuracy.mjs（51 項）、
+test-maintenance.mjs（42 項）、test-reacquire.mjs、test-blur.mjs、replay-test.mjs、diag-run.mjs 與 analyze-signals.mjs。
 （說明文件：PROTOTYPE_V16.md 有完整版本演進；本檔為精簡交接版）
