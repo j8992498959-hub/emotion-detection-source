@@ -1,4 +1,4 @@
-const CACHE_NAME = "emotion-mvp-v16-6-13";
+const CACHE_NAME = "emotion-mvp-v16-6-13-offline-1";
 const APP_VERSION = "v16-6-13";
 let acceptancePerfTimer = 0; // 實機驗收面板的效能讀數計時器（在頂層 init 前宣告，避免 TDZ）。
 let detectBeatTimer = 0; // 偵測流水燈的熄滅計時器。
@@ -10,11 +10,9 @@ let cropCtx = null;
 
 // ---- MediaPipe Face Landmarker（v16 原型：blendshape 引擎） ----
 const TASKS_VISION_VERSION = "0.10.35";
-const TASKS_VISION_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VISION_VERSION}`;
-const VISION_MODULE_URL = `${TASKS_VISION_BASE}/vision_bundle.mjs`;
-const VISION_WASM_BASE = `${TASKS_VISION_BASE}/wasm`;
-const FACE_MODEL_URL =
-  "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const VISION_MODULE_URL = "./vendor/mediapipe/vision_bundle.mjs";
+const VISION_WASM_BASE = "./vendor/mediapipe/wasm";
+const FACE_MODEL_URL = "./models/face_landmarker.task";
 
 const CAMERA_PERMISSION_TIMEOUT_MS = 12000;
 const STABILITY_REQUIRED_COUNT = 5;
@@ -964,17 +962,18 @@ function notePerf(inferenceMs) {
   }
 }
 
-// SW 預先嘗試快取的跨網域資源（首次連線成功後）。
+// 本機封裝的 MediaPipe runtime，包含 FilesetResolver 會選用的 SIMD 與 non-SIMD 變體。
 const MODEL_ASSETS = [
   VISION_MODULE_URL,
   FACE_MODEL_URL,
   `${VISION_WASM_BASE}/vision_wasm_internal.js`,
   `${VISION_WASM_BASE}/vision_wasm_internal.wasm`,
+  `${VISION_WASM_BASE}/vision_wasm_nosimd_internal.js`,
+  `${VISION_WASM_BASE}/vision_wasm_nosimd_internal.wasm`,
 ];
 
-// 離線啟動只需確認這兩個一定會被抓取的資源已快取
-// （wasm 變體由瀏覽器決定，交給執行期快取）。
-const OFFLINE_REQUIRED_ASSETS = [VISION_MODULE_URL, FACE_MODEL_URL];
+// 離線啟動必須確認完整本機 runtime 都已快取，讓瀏覽器可依 SIMD 能力選擇 loader。
+const OFFLINE_REQUIRED_ASSETS = MODEL_ASSETS;
 
 // 實機驗收：離線就緒檢查會確認 App 外殼也都進了快取（與 sw.js 的 APP_SHELL 對應）。
 const APP_SHELL_ASSETS = [
@@ -1402,7 +1401,7 @@ async function startApp() {
       qualityLabel.textContent = "相機可用";
       hintText.textContent = "相機已啟動";
       statusText.textContent =
-        "模型載入失敗，請重新整理。請確認網路可連線，或先在線上完成模型快取後再離線使用。";
+        "模型載入失敗，請重新整理並確認本機離線封裝包含完整 MediaPipe runtime。";
       setDebug("模型載入失敗", `${getVideoDebug()}, error=${modelError?.name || modelError}`);
       return;
     }
@@ -1437,16 +1436,8 @@ async function loadModels() {
 
   showModelLoading();
 
-  const cached = await areModelAssetsCached();
-  if (!navigator.onLine && !cached) {
-    throw new Error("MODEL_NOT_CACHED_OFFLINE");
-  }
-
   const vision = await waitForVisionModule();
   if (!vision) {
-    if (!navigator.onLine) {
-      throw new Error("MODEL_NOT_CACHED_OFFLINE");
-    }
     throw new Error("MODEL_SCRIPT_NOT_READY");
   }
 
@@ -1461,9 +1452,6 @@ async function loadModels() {
       perf.delegate = "CPU";
       perf.intervalMs = Math.max(perf.intervalMs, 320);
     } catch (cpuError) {
-      if (!navigator.onLine && !(await areModelAssetsCached())) {
-        throw new Error("MODEL_NOT_CACHED_OFFLINE");
-      }
       throw cpuError;
     }
   }
@@ -1623,24 +1611,17 @@ function showModelLoading() {
   auxiliaryLabel.textContent = "無";
   qualityLabel.textContent = "等待模型";
   hintText.textContent = "模型載入中";
-  statusText.textContent = "第一次使用會下載模型；完成後 Service Worker 會快取，之後可離線使用。";
-}
-
-async function areModelAssetsCached() {
-  if (!("caches" in window)) return false;
-  const matches = await Promise.all(OFFLINE_REQUIRED_ASSETS.map((asset) => caches.match(asset)));
-  return matches.every(Boolean);
+  statusText.textContent = "正在從本機離線封裝載入模型；Service Worker 會快取完整 runtime。";
 }
 
 async function cacheModelAssets() {
   if (!("caches" in window)) return;
   try {
     const cache = await caches.open(CACHE_NAME);
-    // 1) 先批次補進模型 / wasm 等較大的跨網域資源。
+    // 1) 先批次確認本機模型、module 與兩組 wasm runtime 都已進快取。
     await Promise.allSettled(MODEL_ASSETS.map((asset) => cache.add(asset)));
     // 2) 再逐項確認「離線啟動必需」資源（模型 + App 外殼）確實在快取裡；缺的就明確重抓補上。
-    //    這樣即使 SW 安裝時序未完成、或單次 cache.add 因暫時性網路 / CORS 失敗，
-    //    離線就緒也不會一直卡在「尚未就緒」（Android Chrome 首次換版時特別容易遇到）。
+    //    這樣即使 SW 安裝時序未完成，離線就緒也不會一直卡在「尚未就緒」。
     const required = [...OFFLINE_REQUIRED_ASSETS, ...APP_SHELL_ASSETS];
     await Promise.allSettled(
       required.map(async (asset) => {
@@ -1650,7 +1631,7 @@ async function cacheModelAssets() {
       })
     );
   } catch {
-    statusText.textContent = "模型已載入；離線快取可能尚未完整，請保持網路後重新整理一次。";
+    statusText.textContent = "模型已載入；離線快取可能尚未完整，請重新整理一次。";
   }
 }
 
@@ -1995,7 +1976,7 @@ async function rebuildLandmarker(reason) {
     state.modelBroken = true;
     emotionLabel.textContent = "模型初始化失敗";
     confidenceLabel.textContent = "--";
-    statusText.textContent = "模型初始化失敗：請確認網路後重新整理頁面再試。相機畫面不受影響。";
+    statusText.textContent = "模型初始化失敗：請重新整理並確認本機離線封裝完整。相機畫面不受影響。";
     noteLastError("模型初始化失敗", reason);
     noteFallback("模型初始化失敗（GPU 與 CPU 皆無法重建）");
   } finally {
@@ -3694,7 +3675,7 @@ function appendTip(current, tip) {
 function updateIdleNetworkStatus() {
   if (state.running) return;
   if (!navigator.onLine) {
-    statusText.textContent = "目前離線；若模型已下載過仍可辨識，否則需要先連網載入模型。";
+    statusText.textContent = "目前離線；本機封裝的模型可直接載入。";
   }
 }
 
@@ -3720,9 +3701,8 @@ function showError(error) {
   }
 
   if (message.includes("MODEL_NOT_CACHED_OFFLINE")) {
-    statusText.textContent =
-      "目前離線，且模型尚未成功下載。請先連上網路，按「開始辨識」並等待模型載入完成。";
-    hintText.textContent = "模型尚未下載";
+    statusText.textContent = "本機離線封裝資源未完整，請重新整理並確認部署包含所有 MediaPipe 檔案。";
+    hintText.textContent = "模型資源不完整";
     return;
   }
 
@@ -3771,7 +3751,7 @@ function showError(error) {
   }
 
   if (message.includes("MODEL_SCRIPT_NOT_READY")) {
-    statusText.textContent = "模型載入失敗，請重新整理。請確認網路連線後再試一次。";
+    statusText.textContent = "模型載入失敗，請重新整理並確認本機離線封裝完整。";
     hintText.textContent = "模型載入中";
     return;
   }
@@ -4077,7 +4057,7 @@ async function reinitCamera() {
 async function reinitModel() {
   const vision = window.MPVision;
   if (!vision) {
-    return { ok: false, message: "模型重新初始化失敗：MediaPipe 模組尚未載入，請確認網路後重新整理。" };
+    return { ok: false, message: "模型重新初始化失敗：MediaPipe 模組尚未載入，請重新整理並確認本機離線封裝完整。" };
   }
   try {
     noteFallback("維護：重新初始化模型");
@@ -4092,7 +4072,7 @@ async function reinitModel() {
     return { ok: true, message: `模型已重新初始化（${perf.delegate}）。` };
   } catch (error) {
     noteLastError("模型重新初始化失敗", error);
-    return { ok: false, message: "模型重新初始化失敗，請確認網路後重新整理頁面再試。" };
+    return { ok: false, message: "模型重新初始化失敗，請重新整理並確認本機離線封裝完整。" };
   }
 }
 
@@ -4309,8 +4289,7 @@ async function refreshOfflineReadiness() {
       setAccValue(accOffline, "尚未就緒", "bad");
       // 明確列出缺的資源，方便在手機（尤其 Android）上判斷是模型沒進快取還是外殼沒進快取。
       acceptanceStatus.textContent =
-        `離線尚未就緒（缺：${missing.join("、")}）。請在有網路時按「開始辨識」成功載入一次模型；` +
-        "若已按過仍缺，多半是網路或 CDN 暫時擋住，保持網路後重新整理或按「重新檢查」即可補上。";
+        `離線尚未就緒（缺：${missing.join("、")}）。請重新整理，並確認部署包含完整本機 MediaPipe runtime。`;
     }
   } catch {
     setAccValue(accOffline, "無法檢查", "warn");
