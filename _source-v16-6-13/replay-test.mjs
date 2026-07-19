@@ -64,13 +64,13 @@ const check = (name, condition) => { if (!condition) failures.push(name); };
 check("固定序列 FPS 為 10", Math.abs(result.fps - 10) < 1e-9);
 check("Face Lost transition 為 1", result.faceLostCount === 1);
 check("Re-acquire transition 為 1", result.reacquireCount === 1);
-check("五幀等待全 blocked", result.timeline.slice(4, 9).every((frame) => frame.allowEmotionUpdate === false));
-check("下一幀才恢復更新", result.timeline[9].allowEmotionUpdate === true && result.timeline[9].phase === "Stable");
+check("重獲 baseline 加五幀等待全 blocked", result.timeline.slice(4, 10).every((frame) => frame.allowEmotionUpdate === false));
+check("五個穩定比較幀後的下一幀才恢復更新", result.timeline[10].allowEmotionUpdate === true && result.timeline[10].phase === "Stable");
 check("等待期不計入情緒切換", result.emotionSwitchCount === 1);
 check("推論 mean/p50/p95 都可用", [result.inference.mean, result.inference.p50, result.inference.p95].every(Number.isFinite));
 check("Face Quality 與 Emotion Confidence 可用", Number.isFinite(result.faceQuality) && Number.isFinite(result.emotionConfidence));
 check("Face Quality 平均忽略 null", Math.abs(result.faceQuality - 0.839) < 1e-9);
-check("Emotion Confidence 平均忽略 null", Math.abs(result.emotionConfidence - 0.776) < 1e-9);
+check("Emotion Confidence 平均忽略 null", Math.abs(result.emotionConfidence - 0.785) < 1e-9);
 
 console.log(`FPS: ${result.fps.toFixed(2)}`);
 console.log(`inference mean / p50 / p95: ${result.inference.mean.toFixed(2)} / ${result.inference.p50.toFixed(2)} / ${result.inference.p95.toFixed(2)} ms`);

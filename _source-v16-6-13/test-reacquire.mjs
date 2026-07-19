@@ -88,9 +88,9 @@ check("持續漏臉不重複計數", step.faceLostTransition === false && stabil
 step = h.advanceReacquireState(stabilizer, { facePresent: true, landmarksStable: true });
 stabilizer = step.stabilizer;
 check("重新出現進入 Face Re-acquired", stabilizer.phase === "Face Re-acquired");
-check("Re-acquire 只記一次且第 1 幀禁止更新", step.reacquireTransition === true && stabilizer.reacquireCount === 1 && !step.allowEmotionUpdate);
+check("Re-acquire 幀只建立 Landmark baseline、不計穩定幀", step.reacquireTransition === true && stabilizer.reacquireCount === 1 && stabilizer.stableFrames === 0 && !step.allowEmotionUpdate);
 
-for (let expected = 2; expected <= 5; expected++) {
+for (let expected = 1; expected <= 5; expected++) {
   step = h.advanceReacquireState(stabilizer, { facePresent: true, landmarksStable: true });
   stabilizer = step.stabilizer;
   check(`第 ${expected} 個穩定幀仍禁止更新`, stabilizer.stableFrames === expected && !step.allowEmotionUpdate);
@@ -121,6 +121,10 @@ const baselineBefore = JSON.stringify(neutralBaseline);
 stabilizer = h.createReacquireStabilizer();
 h.advanceReacquireState(stabilizer, { facePresent: false, neutralBaseline });
 check("狀態機不覆寫使用者中性 baseline", JSON.stringify(neutralBaseline) === baselineBefore);
+
+const logBeforeBlockedWrite = h.getTestLog().length;
+const blockedWrite = h.recordHumanLabelForTest("happy", h.advanceReacquireState(h.createReacquireStabilizer(), { facePresent: false }).stabilizer);
+check("Face Lost / Re-acquire 期間不寫入人工驗證紀錄", blockedWrite === null && h.getTestLog().length === logBeforeBlockedWrite);
 
 const canHoldStable = typeof h.createReacquireHeldSnapshot === "function";
 check("提供最後穩定情緒保存函式", canHoldStable);

@@ -386,7 +386,8 @@ function advanceReacquireState(stabilizer, { facePresent = false, landmarks, lan
       stabilizer: {
         ...current,
         phase: REACQUIRE_STATES.faceReacquired,
-        stableFrames: stable ? 1 : 0,
+        // 第一個重獲幀只建立 Landmark 比較 baseline，不算入後續 5 個穩定比較幀。
+        stableFrames: 0,
         reacquireCount: (Number(current.reacquireCount) || 0) + 1,
         lastLandmarks: copiedLandmarks,
       },
@@ -435,6 +436,10 @@ function advanceReacquireState(stabilizer, { facePresent = false, landmarks, lan
     faceLostTransition: false,
     reacquireTransition: false,
   };
+}
+
+function canWriteEmotionRecords(stabilizer = state?.reacquireStabilizer) {
+  return stabilizer?.phase === REACQUIRE_STATES.stable;
 }
 
 // GPU→CPU 切換判定（純函式，便於測試）：目前用 GPU 且錯誤訊息屬圖形加速相關時才切換。
@@ -2034,6 +2039,13 @@ function showReacquireHold(stabilizer) {
   qualityLabel.textContent = "重新校準中";
   hintText.textContent = `人臉已重新出現，Landmark 穩定 ${stabilizer.stableFrames}/${stabilizer.requiredStableFrames} 幀。`;
   statusText.textContent = "正在重新穩定；暫停情緒、校正與驗證紀錄。";
+  setHumanLabelButtonsDisabled(true);
+}
+
+function setHumanLabelButtonsDisabled(disabled) {
+  for (const button of humanLabelButtonsBox.querySelectorAll("button")) {
+    button.disabled = Boolean(disabled);
+  }
 }
 
 async function detectEmotion(now = performance.now()) {
@@ -2104,6 +2116,7 @@ async function detectEmotion(now = performance.now()) {
     return;
   }
   state.reacquireHeldSnapshot = null;
+  setHumanLabelButtonsDisabled(false);
 
   let bs = blendshapeMap(result.faceBlendshapes?.[primaryIdx]?.categories || []);
 
@@ -3018,6 +3031,7 @@ function setNoFaceState(message, { preserveReacquire = false } = {}) {
     state.reacquireStabilizer = createReacquireStabilizer();
     state.reacquireHeldSnapshot = null;
   }
+  setHumanLabelButtonsDisabled(preserveReacquire);
   emotionLabel.textContent = INTERNAL_LABELS.no_face;
   confidenceLabel.textContent = "--";
   confidenceLevelLabel.textContent = "--";
@@ -3150,7 +3164,7 @@ function pushSample(snapshotArg) {
 
 function recordValidationSample() {
   if (!state.validationEnabled || state.burstCapturing) return;
-  if (state.reacquireStabilizer.phase !== REACQUIRE_STATES.stable) {
+  if (!canWriteEmotionRecords()) {
     validationStatus.textContent = "重新穩定中，暫不寫入驗證樣本。";
     return;
   }
@@ -3196,7 +3210,7 @@ function stopBurstCapture(reason) {
 // 由 detectEmotion 的「偵測到有效臉」路徑呼叫：連拍中才記，未偵測到臉的幀不記。
 function captureBurstSample() {
   if (!state.burstCapturing || !state.validationEnabled) return;
-  if (state.reacquireStabilizer.phase !== REACQUIRE_STATES.stable) return;
+  if (!canWriteEmotionRecords()) return;
   pushSample(state.latestSnapshot);
   state.burstCount += 1;
   burstButton.textContent = `停止連拍 (${state.burstCount})`;
@@ -4204,7 +4218,11 @@ function updateTestLogStatus(message) {
     message || (state.testLog.length ? `已有 ${state.testLog.length} 筆測試紀錄（僅存本機）。` : "尚無紀錄。");
 }
 
-function recordHumanLabel(labelKey) {
+function recordHumanLabel(labelKey, stabilizer = state.reacquireStabilizer) {
+  if (!canWriteEmotionRecords(stabilizer)) {
+    updateTestLogStatus("重新穩定中，暫不寫入人工驗證紀錄。");
+    return null;
+  }
   const item = HUMAN_LABELS.find((l) => l.key === labelKey);
   const entry = buildTestLogEntry({
     version: APP_VERSION,
@@ -4422,6 +4440,7 @@ window.__emotionAppTestHooks = {
   advanceReacquireState,
   areLandmarksStable,
   createReacquireHeldSnapshot,
+  canWriteEmotionRecords,
   normalizeRawScores,
   calibrateEmotion,
   getConfidenceLevel,
