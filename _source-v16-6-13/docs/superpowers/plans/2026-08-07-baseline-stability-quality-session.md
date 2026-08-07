@@ -232,7 +232,7 @@ Expected: FAIL because session helpers are absent.
 
 - [ ] **Step 3: Implement bounded text/numeric diagnostics**
 
-Events are capped at 200; adjacent identical `type + state` events are deduplicated. Frame accumulation stores only sums, counts, and issue counters.
+Events are capped at 200; an unchanged state for the same event `type` is deduplicated even when other event types interleave. Frame accumulation stores only sums, counts, and issue counters.
 
 - [ ] **Step 4: Integrate transitions and diagnostics export**
 

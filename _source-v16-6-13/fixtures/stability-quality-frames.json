@@ -1,0 +1,14 @@
+{
+  "scenarios": [
+    { "id": "front-good", "facePresent": true, "faceCount": 1, "faceSizeRatio": 0.45, "centerX": 0.5, "centerY": 0.5, "faceLuma": 0.55, "frameLuma": 0.55, "yaw": 0.03, "blurScore": 0.9 },
+    { "id": "side-left", "facePresent": true, "faceCount": 1, "faceLuma": 0.55, "frameLuma": 0.55, "yaw": -0.45, "blurScore": 0.9 },
+    { "id": "side-right", "facePresent": true, "faceCount": 1, "faceLuma": 0.55, "frameLuma": 0.55, "yaw": 0.45, "blurScore": 0.9 },
+    { "id": "low-light", "facePresent": true, "faceCount": 1, "faceLuma": 0.10, "frameLuma": 0.12, "yaw": 0.02, "blurScore": 0.9 },
+    { "id": "backlight", "facePresent": true, "faceCount": 1, "faceLuma": 0.15, "frameLuma": 0.75, "yaw": 0.02, "blurScore": 0.9 },
+    { "id": "blur", "facePresent": true, "faceCount": 1, "faceLuma": 0.55, "frameLuma": 0.55, "yaw": 0.02, "blurScore": 0.2 },
+    { "id": "occlusion", "facePresent": true, "faceCount": 1, "missingRegion": "mouth" },
+    { "id": "face-lost", "facePresent": false },
+    { "id": "face-reacquired", "facePresent": true, "reacquireSequence": [false, true, true, true, true, true, true] },
+    { "id": "rapid-switch", "facePresent": true, "emotions": ["happy", "angry", "happy", "angry", "happy"] }
+  ]
+}
