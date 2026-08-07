@@ -1,0 +1,89 @@
+name: Manual deploy verified PWA to gh-pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out selected source ref
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Run complete verification
+        working-directory: _source-v16-6-13
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check app.js
+          TESTS=(
+            "test-compat.mjs"
+            "test-accuracy.mjs"
+            "test-maintenance.mjs"
+            "test-acceptance.mjs"
+            "test-reacquire.mjs"
+            "test-blur.mjs"
+            "replay-test.mjs"
+            "test-release-guards.mjs"
+            "test-offline-package.mjs"
+            "test-stability-quality.mjs"
+            "diag-run.mjs"
+          )
+          for test_file in "${TESTS[@]}"; do
+            node "$test_file"
+          done
+
+      - name: Stage allowlisted PWA runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE_DIR="_source-v16-6-13"
+          RELEASE_DIR="$RUNNER_TEMP/pwa-release"
+          RUNTIME_FILES=("_redirects" "app.js" "index.html" "manifest.webmanifest" "styles.css" "sw.js" "THIRD_PARTY_LICENSES.md")
+          RUNTIME_DIRS=("icons" "models" "vendor")
+
+          mkdir -p "$RELEASE_DIR"
+          for runtime_file in "${RUNTIME_FILES[@]}"; do
+            test -f "$SOURCE_DIR/$runtime_file"
+            cp -- "$SOURCE_DIR/$runtime_file" "$RELEASE_DIR/$runtime_file"
+          done
+          for runtime_dir in "${RUNTIME_DIRS[@]}"; do
+            test -d "$SOURCE_DIR/$runtime_dir"
+            cp -R -- "$SOURCE_DIR/$runtime_dir" "$RELEASE_DIR/$runtime_dir"
+          done
+
+      - name: Update gh-pages only when content changed
+        shell: bash
+        run: |
+          set -euo pipefail
+          RELEASE_DIR="$RUNNER_TEMP/pwa-release"
+          PAGES_DIR="$RUNNER_TEMP/gh-pages"
+
+          git fetch origin gh-pages
+          git worktree add --detach "$PAGES_DIR" origin/gh-pages
+          cleanup() {
+            git worktree remove "$PAGES_DIR" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          rsync --archive --delete --exclude=".git" "$RELEASE_DIR/" "$PAGES_DIR/"
+          git -C "$PAGES_DIR" add -A
+          if git -C "$PAGES_DIR" diff --cached --quiet; then
+            echo "gh-pages already matches the verified PWA runtime; nothing to deploy."
+            exit 0
+          fi
+
+          git -C "$PAGES_DIR" config user.name "github-actions[bot]"
+          git -C "$PAGES_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$PAGES_DIR" commit -m "Deploy verified PWA from ${GITHUB_SHA}"
+          git -C "$PAGES_DIR" push origin HEAD:gh-pages

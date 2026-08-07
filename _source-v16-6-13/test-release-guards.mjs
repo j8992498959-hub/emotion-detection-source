@@ -5,6 +5,8 @@ import vm from "node:vm";
 
 const read = (name) => fs.readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
 const appSource = read("app.js");
+const workflowUrl = new URL("../.github/workflows/manual-deploy-gh-pages.yml", import.meta.url);
+const workflowSource = fs.existsSync(workflowUrl) ? fs.readFileSync(workflowUrl, "utf8") : "";
 
 function mkEl(id = "") {
   const el = { id, _text: "", hidden: false, disabled: false, width: 640, height: 480, value: "", readyState: 4,
@@ -54,6 +56,25 @@ check("交接文件的目前正式站為 GitHub Pages", handoff.includes("目前
 check("iPhone 指南只以 GitHub Pages 為目前部署來源", iphone.includes("GitHub Pages") && iphone.includes("gh-pages") && !/Netlify|face-api\.js/i.test(iphone));
 check("測試文件描述 MediaPipe、Re-acquire 與 GitHub Pages", testing.includes("MediaPipe blendshape") && !testing.includes("MVP 使用現成表情模型") && testing.includes("連續 5 幀") && testing.includes("下一幀") && testing.includes("GitHub Pages") && !testing.includes("Netlify"));
 check("版本演進文件頂部標示目前 GitHub Pages 現況", prototype.includes("目前正式站：GitHub Pages") && !prototype.slice(0, 900).includes("Netlify"));
+
+const triggerBlock = workflowSource.match(/^on:\s*\r?\n[\s\S]*?(?=^[^\s#][^\r\n]*:\s*(?:\r?\n|$))/m)?.[0] ?? "";
+const rootTriggers = [...triggerBlock.matchAll(/^ {2}([a-z_]+):/gm)].map((match) => match[1]);
+check("手動部署 workflow 存在且只有 workflow_dispatch 觸發", workflowSource.includes("name: Manual deploy verified PWA to gh-pages") && rootTriggers.length === 1 && rootTriggers[0] === "workflow_dispatch" && !/^ {2}(push|pull_request|schedule):/m.test(triggerBlock));
+check("手動部署 workflow 只取得必要 contents write 權限", /^permissions:\s*\r?\n {2}contents: write\s*$/m.test(workflowSource));
+
+const requiredWorkflowChecks = [
+  "node --check app.js",
+  "test-compat.mjs", "test-accuracy.mjs", "test-maintenance.mjs", "test-acceptance.mjs", "test-reacquire.mjs",
+  "test-blur.mjs", "replay-test.mjs", "test-release-guards.mjs", "test-offline-package.mjs", "test-stability-quality.mjs", "diag-run.mjs",
+];
+check("手動部署前執行完整現有驗證", requiredWorkflowChecks.every((command) => workflowSource.includes(command)));
+check("部署 staging 只由 source PWA allowlist 建立", workflowSource.includes('SOURCE_DIR="_source-v16-6-13"') && workflowSource.includes('RELEASE_DIR="$RUNNER_TEMP/pwa-release"') && workflowSource.includes('RUNTIME_FILES=("_redirects" "app.js" "index.html" "manifest.webmanifest" "styles.css" "sw.js" "THIRD_PARTY_LICENSES.md")') && workflowSource.includes('RUNTIME_DIRS=("icons" "models" "vendor")') && !workflowSource.includes('cp -R "$SOURCE_DIR/."'));
+check("部署只在 runner 暫存 worktree 更新 gh-pages", workflowSource.includes('PAGES_DIR="$RUNNER_TEMP/gh-pages"') && workflowSource.includes("git fetch origin gh-pages") && workflowSource.includes('git worktree add --detach "$PAGES_DIR" origin/gh-pages') && workflowSource.includes('git -C "$PAGES_DIR" push origin HEAD:gh-pages'));
+
+const verifyPosition = workflowSource.indexOf("Run complete verification");
+const stagePosition = workflowSource.indexOf("Stage allowlisted PWA runtime");
+const deployPosition = workflowSource.indexOf("Update gh-pages only when content changed");
+check("驗證成功後才封裝並部署", verifyPosition >= 0 && stagePosition > verifyPosition && deployPosition > stagePosition);
 
 const expectedHeaders = [
   "時間", "人工標記表情", "AI 原始最高情緒", "AI 最終判斷", "happy 分數", "angry 分數", "sad 分數", "surprised 分數", "neutral 分數",
