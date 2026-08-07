@@ -1,4 +1,4 @@
-const CACHE_NAME = "emotion-mvp-v16-6-13-offline-1";
+const CACHE_NAME = "emotion-mvp-v16-6-13-offline-2";
 const APP_VERSION = "v16-6-13";
 let acceptancePerfTimer = 0; // 實機驗收面板的效能讀數計時器（在頂層 init 前宣告，避免 TDZ）。
 let detectBeatTimer = 0; // 偵測流水燈的熄滅計時器。
@@ -41,6 +41,13 @@ const FINAL_CONFIDENCE_MIN = 55; // 最終信心低於此值 → 顯示「不確
 const EMOTION_MARGIN_FULL = 0.25;
 const EMOTION_HISTORY_LEN = 8; // 多幀平滑：保留最近 8 幀（5~10 範圍內）做中位數濾波
 const BLENDSHAPE_HISTORY_LEN = 8; // blendshape 層平滑：保留最近 8 幀原始係數
+const STABILITY_VOTE_WINDOW = 7;
+const STABILITY_REQUIRED_VOTES = 5;
+const STABILITY_DWELL_MS = 300;
+const STABILITY_ENTER_CONFIDENCE = 55;
+const STABILITY_EXIT_CONFIDENCE = 42;
+const CAMERA_WARMUP_MS = 1000;
+const BASELINE_REQUIRED_MS = 2000;
 const LOW_CONFIDENCE_HOLD_MIN = 65; // 最高情緒信心低於 65% 時維持上一個穩定結果
 const UI_UPDATE_INTERVAL_MS = 250; // UI 最多每秒 4 次；推論迴圈維持原本即時頻率
 const NEUTRAL_BLENDSHAPE_MARGIN = 0.04; // 個人中性基準外的最小變化量，避免靜止臉殘值觸發情緒
@@ -558,15 +565,16 @@ function computeBlurScore(rgba, width = 32, height = 32, knownMeanLuma = null) {
 }
 
 // 綜合品質閘門：加權合併可用的分數（null 不參與加權），回傳各分數與 0~1 綜合值。
-function computeQualityGate({ faceSizeRatio, centerX, centerY, faceLuma, yaw, pitch, roll, blurScore } = {}) {
+function computeQualityGate({ faceSizeRatio, centerX, centerY, faceLuma, yaw, pitch, roll, blurScore, landmarkScore } = {}) {
   const scores = {
     faceSizeScore: computeFaceSizeScore(faceSizeRatio),
     centerScore: computeCenterScore(centerX, centerY),
     brightnessScore: computeBrightnessScore(faceLuma),
     poseScore: computePoseScore(yaw, pitch, roll),
     blurScore: typeof blurScore === "number" && Number.isFinite(blurScore) ? clamp01(blurScore) : null,
+    landmarkScore: typeof landmarkScore === "number" && Number.isFinite(landmarkScore) ? clamp01(landmarkScore) : null,
   };
-  const weights = { faceSizeScore: 0.35, poseScore: 0.3, brightnessScore: 0.2, centerScore: 0.15, blurScore: 0.15 };
+  const weights = { faceSizeScore: 0.35, poseScore: 0.3, brightnessScore: 0.2, centerScore: 0.15, blurScore: 0.15, landmarkScore: 0.2 };
   let sum = 0;
   let wsum = 0;
   for (const [key, score] of Object.entries(scores)) {
@@ -611,6 +619,41 @@ function computeEmotionMargin(primaryScores) {
   if (vals.length === 0) return 0;
   if (vals.length === 1) return vals[0];
   return Math.max(0, vals[0] - vals[1]);
+}
+
+const LANDMARK_REGIONS = Object.freeze({
+  leftEye: Object.freeze([33, 133, 159, 145]),
+  rightEye: Object.freeze([263, 362, 386, 374]),
+  mouth: Object.freeze([61, 291, 13, 14]),
+});
+
+function isUsableLandmark(point) {
+  return Boolean(
+    point && Number.isFinite(Number(point.x)) && Number.isFinite(Number(point.y)) &&
+    Number(point.x) >= -0.05 && Number(point.x) <= 1.05 &&
+    Number(point.y) >= -0.05 && Number(point.y) <= 1.05
+  );
+}
+
+function computeLandmarkIntegrity(landmarks) {
+  if (!Array.isArray(landmarks) || landmarks.length === 0) {
+    return { score: 0, overall: 0, leftEye: 0, rightEye: 0, mouth: 0, incomplete: true, possibleOcclusion: true };
+  }
+  const ratio = (indices) => indices.filter((index) => isUsableLandmark(landmarks[index])).length / indices.length;
+  const overall = landmarks.filter(isUsableLandmark).length / landmarks.length;
+  const leftEye = ratio(LANDMARK_REGIONS.leftEye);
+  const rightEye = ratio(LANDMARK_REGIONS.rightEye);
+  const mouth = ratio(LANDMARK_REGIONS.mouth);
+  const score = Math.min(overall, leftEye, rightEye, mouth);
+  return {
+    score,
+    overall,
+    leftEye,
+    rightEye,
+    mouth,
+    incomplete: overall < 0.95 || leftEye < 0.75 || rightEye < 0.75 || mouth < 0.75,
+    possibleOcclusion: leftEye < 0.5 || rightEye < 0.5 || mouth < 0.5,
+  };
 }
 
 // 多幀平滑：把本幀主要情緒分數推入歷史（上限 EMOTION_HISTORY_LEN），只收有效臉的幀。
@@ -792,6 +835,7 @@ function qualityVerdict(qualityScore) {
 // 品質狀態細分：回傳旗標鍵陣列（顯示與診斷 JSON 用）。門檻沿用既有值（luma 0.22、距離 0.30/0.16、yaw 0.34）。
 function computeQualityFlags({
   faceLuma,
+  frameLuma,
   faceSizeRatio,
   yaw,
   pitch,
@@ -800,9 +844,13 @@ function computeQualityFlags({
   blurScore,
   topPrimaryScore,
   decisionKey,
+  landmarkIntegrity,
 } = {}) {
   const flags = [];
   if (faceLuma != null && faceLuma < 0.22) flags.push("dark");
+  if (faceLuma != null && frameLuma != null && faceLuma < 0.22 && frameLuma - faceLuma >= 0.35) {
+    flags.push("backlit");
+  }
   if (faceSizeRatio != null && faceSizeRatio > 0 && faceSizeRatio < FACE_TOO_FAR_RATIO) flags.push("tooFar");
   else if (faceSizeRatio != null && faceSizeRatio > 0 && faceSizeRatio < FACE_FAR_RATIO) flags.push("far");
   if (
@@ -819,7 +867,56 @@ function computeQualityFlags({
     flags.push("weakExpression");
   }
   if (decisionKey === "uncertain") flags.push("uncertain");
+  if (landmarkIntegrity?.incomplete) flags.push("landmarkIncomplete");
+  if (landmarkIntegrity?.possibleOcclusion) flags.push("possibleOcclusion");
   return flags;
+}
+
+function evaluateCalibrationQuality({ qualityScore, qualityFlags = [], faceCount = 0 } = {}) {
+  const blocked = ["sideFace", "dark", "backlit", "blurry", "tooFar", "multiFace", "landmarkIncomplete", "possibleOcclusion"];
+  const reasons = blocked.filter((flag) => qualityFlags.includes(flag));
+  if (faceCount !== 1) reasons.push("faceCount");
+  if (!(Number(qualityScore) >= 0.7)) reasons.push("qualityScore");
+  return { accepted: reasons.length === 0, reasons: [...new Set(reasons)] };
+}
+
+const CAPTURE_PHASES = Object.freeze({
+  warming: "warming",
+  calibrating: "calibrating",
+  recovering: "recovering",
+  tracking: "tracking",
+});
+
+function resolveCapturePhase({ now = 0, warmupEndsAt = 0, calibratingNeutral = false, recoveringCamera = false, reacquirePhase = REACQUIRE_STATES.stable } = {}) {
+  if (recoveringCamera || reacquirePhase !== REACQUIRE_STATES.stable) return CAPTURE_PHASES.recovering;
+  if (now < warmupEndsAt) return CAPTURE_PHASES.warming;
+  if (calibratingNeutral) return CAPTURE_PHASES.calibrating;
+  return CAPTURE_PHASES.tracking;
+}
+
+function createBaselineCalibrationSession({ mode = "manual", requiredMs = BASELINE_REQUIRED_MS } = {}) {
+  return { mode, requiredMs, acceptedSince: null, samples: [], blendshapeSamples: [], resetCount: 0 };
+}
+
+function advanceBaselineCalibration(session, { now = 0, qualityAccepted = false, signals = null, blendshapes = null } = {}) {
+  const next = {
+    ...session,
+    samples: Array.isArray(session?.samples) ? [...session.samples] : [],
+    blendshapeSamples: Array.isArray(session?.blendshapeSamples) ? [...session.blendshapeSamples] : [],
+  };
+  if (!qualityAccepted) {
+    const hadProgress = next.acceptedSince != null || next.samples.length > 0;
+    next.acceptedSince = null;
+    next.samples = [];
+    next.blendshapeSamples = [];
+    if (hadProgress) next.resetCount = Number(next.resetCount || 0) + 1;
+    return { session: next, accepted: false, reset: hadProgress, complete: false };
+  }
+  if (next.acceptedSince == null) next.acceptedSince = now;
+  if (signals && typeof signals === "object") next.samples.push({ ...signals });
+  if (blendshapes && typeof blendshapes === "object") next.blendshapeSamples.push(normalizeBlendshapeMap(blendshapes));
+  const complete = now - next.acceptedSince >= Number(next.requiredMs || BASELINE_REQUIRED_MS) && next.samples.length >= 5;
+  return { session: next, accepted: true, reset: false, complete };
 }
 
 const QUALITY_FLAG_LABELS = {
@@ -829,6 +926,9 @@ const QUALITY_FLAG_LABELS = {
   sideFace: "側臉",
   multiFace: "多人入鏡",
   blurry: "畫面模糊",
+  backlit: "背光",
+  landmarkIncomplete: "臉部特徵不完整",
+  possibleOcclusion: "可能有遮擋",
   weakExpression: "表情不明顯",
   uncertain: "不確定",
 };
@@ -838,9 +938,11 @@ function suggestAction(flags) {
   const f = new Set(flags || []);
   if (f.has("tooFar")) return "請靠近一點";
   if (f.has("sideFace")) return "請面向鏡頭";
+  if (f.has("backlit")) return "請避免背光";
   if (f.has("dark")) return "請增加光線";
   if (f.has("multiFace")) return "請避免多人入鏡";
   if (f.has("blurry")) return "請保持手機穩定";
+  if (f.has("landmarkIncomplete") || f.has("possibleOcclusion")) return "請移除臉部遮擋";
   if (f.has("weakExpression")) return "表情不明顯，請重測";
   return "";
 }
@@ -1035,6 +1137,7 @@ const state = {
   smoothedRawScores: zeroRawScores(),
   primaryPercentages: zeroPrimaryScores(),
   currentDecision: null,
+  emotionStabilizer: createEmotionStabilityState(),
   pendingDecisionKey: "",
   pendingDecisionCount: 0,
   lastDecisionSwitchAt: 0,
@@ -1045,6 +1148,8 @@ const state = {
   neutralBaseline: null,
   neutralBlendshapeBaseline: null,
   calibratingNeutral: false,
+  warmupEndsAt: 0,
+  calibrationSession: null,
   calibrationSamples: [],
   calibrationBlendshapeSamples: [],
   calibrationEndsAt: 0,
@@ -1076,6 +1181,7 @@ const state = {
   testLog: [], // v16-6-13 本機測試紀錄（只存文字與分數，不存照片/影片；localStorage 持久化）
   reacquireStabilizer: createReacquireStabilizer(),
   reacquireHeldSnapshot: null,
+  sessionDiagnostics: createSessionDiagnostics(Date.now()),
 };
 
 // 降級事件記錄（診斷面板與匯出診斷 JSON 用）。
@@ -1377,6 +1483,7 @@ function initUpdateBanner() {
 async function startApp() {
   setBusy(true);
   let cameraStarted = false;
+  state.sessionDiagnostics = createSessionDiagnostics(Date.now());
 
   try {
     ensureSecureCameraContext();
@@ -1684,6 +1791,13 @@ async function startCamera() {
     rawVideo.setAttribute("autoplay", "");
     await waitForVideoMetadata();
     await video.play();
+    state.warmupEndsAt = performance.now() + CAMERA_WARMUP_MS;
+    state.sessionDiagnostics = recordSessionEvent(state.sessionDiagnostics, {
+      type: "capture",
+      state: CAPTURE_PHASES.warming,
+      now: Date.now(),
+      details: { durationMs: CAMERA_WARMUP_MS },
+    });
     rawVideo.srcObject = state.stream;
     rawVideo.play().catch((error) => {
       setDebug("原始畫面播放失敗", `${getVideoDebug()}, error=${error?.name || error}`);
@@ -1989,6 +2103,7 @@ function cancelNeutralCalibrationForFaceLoss() {
   state.calibratingNeutral = false;
   state.calibrationSamples = [];
   state.calibrationBlendshapeSamples = [];
+  state.calibrationSession = null;
   calibrateNeutralButton.classList.remove("is-calibrating");
   calibrationStatus.textContent = "人臉離開，已取消本次校正；原有中性校正保持不變。";
 }
@@ -2062,6 +2177,11 @@ async function detectEmotion(now = performance.now()) {
       const reacquireStep = advanceReacquireState(state.reacquireStabilizer, { facePresent: false });
       state.reacquireStabilizer = reacquireStep.stabilizer;
       if (reacquireStep.faceLostTransition) {
+        state.sessionDiagnostics = recordSessionEvent(state.sessionDiagnostics, {
+          type: "face",
+          state: "lost",
+          now: Date.now(),
+        });
         const held = createReacquireHeldSnapshot(state.lastStableDisplayDecision, state.latestSnapshot);
         if (held && held.finalKey !== "no_face") {
           state.reacquireHeldSnapshot = held;
@@ -2090,6 +2210,13 @@ async function detectEmotion(now = performance.now()) {
     landmarks,
   });
   state.reacquireStabilizer = reacquireStep.stabilizer;
+  if (reacquireStep.reacquireTransition) {
+    state.sessionDiagnostics = recordSessionEvent(state.sessionDiagnostics, {
+      type: "face",
+      state: "reacquired",
+      now: Date.now(),
+    });
+  }
   clearOverlay();
   drawFaceBox(box);
   if (!reacquireStep.allowEmotionUpdate) {
@@ -2114,23 +2241,111 @@ async function detectEmotion(now = performance.now()) {
     }
   }
 
-  pushBlendshapeHistory(state.blendshapeHistory, bs);
-  const smoothedBlendshapes =
-    medianFilterBlendshapes(state.blendshapeHistory) || normalizeBlendshapeMap(bs);
-  const signals = deriveSignals(smoothedBlendshapes);
-
-  // 校正中：累積中性基準，期間不更新情緒判斷。
-  if (state.calibratingNeutral) {
-    captureCalibrationFrame(signals, smoothedBlendshapes, now);
-    return;
-  }
-
   const frameMetrics = measureFrameQuality(video, box);
   const headPose = estimateHeadPoseMP(landmarks);
   frameMetrics.yaw = headPose.yaw;
   frameMetrics.pitch = headPose.pitch;
   frameMetrics.roll = headPose.roll;
   const quality = assessFaceQuality(box, faces.length, null, frameMetrics);
+  const landmarkIntegrity = computeLandmarkIntegrity(landmarks);
+  const gate = computeQualityGate({
+    faceSizeRatio,
+    centerX: vw > 0 ? (box.x + box.width / 2) / vw : null,
+    centerY: vh > 0 ? (box.y + box.height / 2) / vh : null,
+    faceLuma: frameMetrics.faceLuma,
+    yaw: frameMetrics.yaw,
+    pitch: frameMetrics.pitch,
+    roll: frameMetrics.roll,
+    blurScore: frameMetrics.blurScore,
+    landmarkScore: landmarkIntegrity.score,
+  });
+  state.lastQualityGate = gate;
+  const captureQualityFlags = computeQualityFlags({
+    faceLuma: frameMetrics.faceLuma,
+    frameLuma: frameMetrics.frameLuma,
+    faceSizeRatio,
+    yaw: frameMetrics.yaw,
+    pitch: frameMetrics.pitch,
+    roll: frameMetrics.roll,
+    faceCount: faces.length,
+    blurScore: gate.blurScore,
+    landmarkIntegrity,
+  });
+  const calibrationQuality = evaluateCalibrationQuality({
+    qualityScore: gate.quality,
+    qualityFlags: captureQualityFlags,
+    faceCount: faces.length,
+  });
+  const capturePhase = resolveCapturePhase({
+    now,
+    warmupEndsAt: state.warmupEndsAt,
+    calibratingNeutral: state.calibratingNeutral,
+    recoveringCamera: state.recoveringCamera,
+    reacquirePhase: state.reacquireStabilizer.phase,
+  });
+  state.sessionDiagnostics = recordSessionEvent(state.sessionDiagnostics, {
+    type: "capture",
+    state: capturePhase,
+    now: Date.now(),
+  });
+
+  if (capturePhase === CAPTURE_PHASES.warming) {
+    emotionLabel.textContent = "相機暖機中";
+    qualityLabel.textContent = "等待曝光與對焦穩定";
+    hintText.textContent = "請保持正對鏡頭";
+    statusText.textContent = "相機暖機中；此期間不寫入 baseline 或情緒歷史。";
+    return;
+  }
+
+  if (!state.neutralBaseline && !state.neutralBlendshapeBaseline && !state.calibratingNeutral) {
+    startNeutralCalibration({ mode: "auto" });
+  }
+
+  const calibrationBlendshapes = normalizeBlendshapeMap(bs);
+  const calibrationSignals = deriveSignals(calibrationBlendshapes);
+  if (state.calibratingNeutral) {
+    state.sessionDiagnostics = recordSessionEvent(state.sessionDiagnostics, {
+      type: "calibration",
+      state: calibrationQuality.accepted ? "collecting" : "quality-blocked",
+      now: Date.now(),
+    });
+    captureCalibrationFrame(calibrationSignals, calibrationBlendshapes, now, calibrationQuality.accepted);
+    return;
+  }
+
+  const trackingBlocked = captureQualityFlags.some((flag) =>
+    ["sideFace", "dark", "backlit", "blurry", "tooFar", "multiFace", "landmarkIncomplete", "possibleOcclusion"].includes(flag)
+  );
+  if (trackingBlocked) {
+    const action = suggestAction(captureQualityFlags);
+    qualityLabel.textContent = captureQualityFlags.map((flag) => QUALITY_FLAG_LABELS[flag]).filter(Boolean).join("；") || "品質不足";
+    hintText.textContent = action || "請改善畫面品質";
+    statusText.textContent = "畫面品質不足，已保留上一個穩定情緒；此幀不進入情緒歷史。";
+    state.lastDetectionDiag = {
+      capturePhase: CAPTURE_PHASES.tracking,
+      qualityScore: Math.round(gate.quality * 100) / 100,
+      qualityFlags: captureQualityFlags,
+      landmarkIntegrity,
+      selectedFaceIndex: primaryIdx,
+      faceCount: faces.length,
+      updateBlocked: true,
+    };
+    state.sessionDiagnostics = recordSessionEvent(state.sessionDiagnostics, {
+      type: "quality",
+      state: captureQualityFlags.join("+") || "blocked",
+      now: Date.now(),
+    });
+    state.sessionDiagnostics = accumulateSessionFrame(state.sessionDiagnostics, {
+      faceQuality: gate.quality,
+      qualityFlags: captureQualityFlags,
+    });
+    return;
+  }
+
+  pushBlendshapeHistory(state.blendshapeHistory, bs);
+  const smoothedBlendshapes =
+    medianFilterBlendshapes(state.blendshapeHistory) || normalizeBlendshapeMap(bs);
+  const signals = deriveSignals(smoothedBlendshapes);
 
   // blendshape → 五類偽機率 → 沿用既有平滑 / 校正 / 穩定 / UI 流程。
   const expressions = blendshapesToExpressions(smoothedBlendshapes);
@@ -2146,7 +2361,6 @@ async function detectEmotion(now = performance.now()) {
   const smoothedRawScores = smoothRawScores(rawScores, frameTrust);
   const rawPercentages = toRoundedPercentages(smoothedRawScores, RAW_EMOTIONS);
   const calibration = calibrateEmotion(smoothedRawScores, rawPercentages, quality);
-  let stableDecision = applyStableDecision(calibration.decision, now);
 
   // v16-6-12 多幀平滑：主要情緒分數推入歷史（僅有效臉幀），中位數濾波後供顯示 / margin / 診斷。
   // 決策管線（EMA 平滑 → 連續 5 次穩定 → 1.2s 防抖）完全不變，這層只再壓掉單幀雜訊尖峰。
@@ -2159,19 +2373,18 @@ async function detectEmotion(now = performance.now()) {
     ])
   );
   const emotionMargin = computeEmotionMargin(smoothedPrimary);
+  const priorStableKey = state.currentDecision?.key || "";
+  let stableDecision = applyStableDecision(calibration.decision, now, smoothedPercentages);
+  if (state.currentDecision?.key && state.currentDecision.key !== priorStableKey) {
+    state.sessionDiagnostics = recordSessionEvent(state.sessionDiagnostics, {
+      type: "emotion",
+      state: state.currentDecision.key,
+      now: Date.now(),
+      details: { confidence: Number(state.currentDecision.confidence || 0) },
+    });
+  }
 
   // 品質閘門（每幀都算，供最終信心 / 品質裁定 / 診斷）。
-  const gate = computeQualityGate({
-    faceSizeRatio,
-    centerX: vw > 0 ? (box.x + box.width / 2) / vw : null,
-    centerY: vh > 0 ? (box.y + box.height / 2) / vh : null,
-    faceLuma: frameMetrics.faceLuma,
-    yaw: frameMetrics.yaw,
-    pitch: frameMetrics.pitch,
-    roll: frameMetrics.roll,
-    blurScore: frameMetrics.blurScore,
-  });
-  state.lastQualityGate = gate;
 
   // 臉太小（距離太遠）：不輸出假裝準確的高分。主判斷改顯示「請靠近鏡頭」、標為不確定、信心清空；
   // meter 仍顯示訊號供參考，但「結論」不誤導。距離回到適中/稍遠時自動恢復正常判斷。
@@ -2246,6 +2459,7 @@ async function detectEmotion(now = performance.now()) {
   );
   const qualityFlags = computeQualityFlags({
     faceLuma: frameMetrics.faceLuma,
+    frameLuma: frameMetrics.frameLuma,
     faceSizeRatio,
     yaw: frameMetrics.yaw,
     pitch: frameMetrics.pitch,
@@ -2254,6 +2468,7 @@ async function detectEmotion(now = performance.now()) {
     blurScore: gate.blurScore,
     topPrimaryScore,
     decisionKey: stableDecision.key,
+    landmarkIntegrity,
   });
   if (qualityFlags.includes("weakExpression")) {
     calibration.quality.text =
@@ -2265,6 +2480,7 @@ async function detectEmotion(now = performance.now()) {
 
   // v16-6-12 每幀診斷（「匯出診斷 JSON」會帶出）。
   state.lastDetectionDiag = {
+    capturePhase: CAPTURE_PHASES.tracking,
     finalEmotion: getDisplayLabel(stableDecision), // v16-6-13：測試紀錄的 AI 判斷欄位
     finalConfidence: typeof stableDecision.confidence === "number" ? stableDecision.confidence : null,
     rawEmotionScores: { ...rawPercentages },
@@ -2275,10 +2491,23 @@ async function detectEmotion(now = performance.now()) {
     qualityFlags,
     selectedFaceIndex: primaryIdx,
     faceCount: faces.length,
+    landmarkIntegrity,
+    updateBlocked: false,
     reasonForUncertain: stableDecision.isUncertain
       ? stableDecision.reason || stableDecision.confidenceLevel || ""
       : "",
   };
+
+  state.sessionDiagnostics = recordSessionEvent(state.sessionDiagnostics, {
+    type: "quality",
+    state: qualityFlags.length ? qualityFlags.join("+") : "good",
+    now: Date.now(),
+  });
+  state.sessionDiagnostics = accumulateSessionFrame(state.sessionDiagnostics, {
+    faceQuality: gate.quality,
+    confidence: typeof stableDecision.confidence === "number" ? stableDecision.confidence : null,
+    qualityFlags,
+  });
 
   state.primaryPercentages = smoothedPercentages;
   if (shouldUpdateUi(now, state.lastUiUpdateAt)) {
@@ -2464,37 +2693,45 @@ function onSensitivityChange() {
   saveTuningPrefs();
 }
 
-function startNeutralCalibration() {
+function startNeutralCalibration(options = {}) {
   if (!state.running) {
     calibrationStatus.textContent = "請先按「開始辨識」並看到鏡頭畫面，再校正。";
     return;
   }
   state.calibratingNeutral = true;
+  state.calibrationSession = createBaselineCalibrationSession({ mode: options.mode || "manual", requiredMs: BASELINE_REQUIRED_MS });
   state.calibrationSamples = [];
   state.calibrationBlendshapeSamples = [];
-  state.calibrationEndsAt = performance.now() + 2000;
+  state.calibrationEndsAt = performance.now() + BASELINE_REQUIRED_MS;
   calibrateNeutralButton.classList.add("is-calibrating");
-  calibrationStatus.textContent = "校正中…請保持面無表情 2 秒。";
+  calibrationStatus.textContent = `${options.mode === "auto" ? "首次自動校正" : "校正"}中…請保持面無表情，並維持正臉、光線與畫面清晰 2 秒。`;
 }
 
-function captureCalibrationFrame(signals, blendshapesOrNow, maybeNow) {
+function captureCalibrationFrame(signals, blendshapesOrNow, maybeNow, qualityAccepted = true) {
   const hasBlendshapes = blendshapesOrNow && typeof blendshapesOrNow === "object";
   const blendshapes = hasBlendshapes ? blendshapesOrNow : null;
   const now = hasBlendshapes ? maybeNow : blendshapesOrNow;
-  state.calibrationSamples.push(signals);
-  if (blendshapes) state.calibrationBlendshapeSamples.push(normalizeBlendshapeMap(blendshapes));
-  const remaining = Math.max(0, state.calibrationEndsAt - now);
+  const current = state.calibrationSession || createBaselineCalibrationSession();
+  const step = advanceBaselineCalibration(current, { now, qualityAccepted, signals, blendshapes });
+  state.calibrationSession = step.session;
+  state.calibrationSamples = step.session.samples;
+  state.calibrationBlendshapeSamples = step.session.blendshapeSamples;
+  const elapsed = step.session.acceptedSince == null ? 0 : now - step.session.acceptedSince;
+  const remaining = Math.max(0, step.session.requiredMs - elapsed);
   emotionLabel.textContent = "校正中";
-  qualityLabel.textContent = "保持面無表情";
-  calibrationStatus.textContent = `校正中…請保持面無表情（剩 ${(remaining / 1000).toFixed(1)} 秒）。`;
-  if (now >= state.calibrationEndsAt) finishNeutralCalibration();
+  qualityLabel.textContent = qualityAccepted ? "品質合格，請保持面無表情" : "品質不足，校正計時已重置";
+  calibrationStatus.textContent = qualityAccepted
+    ? `校正中…請保持面無表情（需再連續 ${(remaining / 1000).toFixed(1)} 秒）。`
+    : "校正暫停：請正對鏡頭、增加光線、保持清晰並移除遮擋；低品質樣本不會建立 baseline。";
+  if (step.complete) finishNeutralCalibration();
 }
 
 function finishNeutralCalibration() {
   state.calibratingNeutral = false;
   calibrateNeutralButton.classList.remove("is-calibrating");
-  const samples = state.calibrationSamples;
-  const blendshapeSamples = state.calibrationBlendshapeSamples;
+  const samples = state.calibrationSession?.samples || state.calibrationSamples;
+  const blendshapeSamples = state.calibrationSession?.blendshapeSamples || state.calibrationBlendshapeSamples;
+  state.calibrationSession = null;
   state.calibrationSamples = [];
   state.calibrationBlendshapeSamples = [];
   if (samples.length < 5) {
@@ -2518,6 +2755,7 @@ function finishNeutralCalibration() {
 function clearNeutralCalibration() {
   state.neutralBaseline = null;
   state.neutralBlendshapeBaseline = null;
+  state.calibrationSession = null;
   saveTuningPrefs();
   calibrationStatus.textContent = "已清除校正，恢復預設靈敏度判斷。";
 }
@@ -2887,30 +3125,86 @@ function calibrateEmotion(rawScores, rawPercentages, quality) {
   };
 }
 
-function applyStableDecision(candidate, now) {
-  if (candidate.key === state.pendingDecisionKey) {
-    state.pendingDecisionCount += 1;
-  } else {
-    state.pendingDecisionKey = candidate.key;
-    state.pendingDecisionCount = 1;
+function createEmotionStabilityState(options = {}) {
+  return {
+    windowSize: Number(options.windowSize || STABILITY_VOTE_WINDOW),
+    requiredVotes: Number(options.requiredVotes || STABILITY_REQUIRED_VOTES),
+    dwellMs: Number(options.dwellMs ?? STABILITY_DWELL_MS),
+    enterConfidence: Number(options.enterConfidence ?? STABILITY_ENTER_CONFIDENCE),
+    exitConfidence: Number(options.exitConfidence ?? STABILITY_EXIT_CONFIDENCE),
+    minSwitchHoldMs: Number(options.minSwitchHoldMs ?? MIN_SWITCH_HOLD_MS),
+    history: [],
+    currentDecision: null,
+    lastSwitchAt: 0,
+    pendingKey: "",
+    pendingSince: null,
+  };
+}
+
+function medianNumber(values) {
+  const sorted = values.map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+  if (!sorted.length) return 0;
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function advanceEmotionStability(stabilizer, { candidate, scores = {}, now = 0, allowUpdate = true } = {}) {
+  const next = {
+    ...stabilizer,
+    history: Array.isArray(stabilizer?.history) ? stabilizer.history.map((entry) => ({ ...entry })) : [],
+    currentDecision: stabilizer?.currentDecision ? { ...stabilizer.currentDecision } : null,
+  };
+  if (!candidate || !allowUpdate) {
+    return { stabilizer: next, decision: next.currentDecision, switched: false, voteCount: 0, medianConfidence: 0 };
   }
 
-  const hasCurrent = Boolean(state.currentDecision);
-  const heldLongEnough = !hasCurrent || now - state.lastDecisionSwitchAt >= MIN_SWITCH_HOLD_MS;
-  const stableEnough = state.pendingDecisionCount >= STABILITY_REQUIRED_COUNT;
+  next.history.push({ key: candidate.key, confidence: Number(candidate.confidence || 0), candidate: { ...candidate } });
+  while (next.history.length > next.windowSize) next.history.shift();
 
-  if (!hasCurrent && stableEnough) {
-    state.currentDecision = { ...candidate };
-    state.lastDecisionSwitchAt = now;
-  } else if (
-    hasCurrent &&
-    candidate.key !== state.currentDecision.key &&
-    stableEnough &&
-    heldLongEnough
-  ) {
-    state.currentDecision = { ...candidate };
-    state.lastDecisionSwitchAt = now;
+  const counts = {};
+  for (const entry of next.history) counts[entry.key] = (counts[entry.key] || 0) + 1;
+  const leaderKey = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || candidate.key;
+  const leaderEntries = next.history.filter((entry) => entry.key === leaderKey);
+  const voteCount = leaderEntries.length;
+  const medianConfidence = medianNumber(leaderEntries.map((entry) => entry.confidence));
+  const leaderCandidate = { ...(leaderEntries[leaderEntries.length - 1]?.candidate || candidate), confidence: Math.round(medianConfidence) };
+
+  if (leaderKey !== next.pendingKey) {
+    next.pendingKey = leaderKey;
+    next.pendingSince = now;
   }
+  const dwellMet = next.pendingSince != null && now - next.pendingSince >= next.dwellMs;
+  const votesMet = voteCount >= next.requiredVotes;
+  const enterMet = medianConfidence >= next.enterConfidence;
+  let switched = false;
+
+  if (!next.currentDecision && votesMet && dwellMet && enterMet) {
+    next.currentDecision = leaderCandidate;
+    next.lastSwitchAt = now;
+    switched = true;
+  } else if (next.currentDecision && leaderKey !== next.currentDecision.key && votesMet && dwellMet && enterMet) {
+    const heldLongEnough = now - next.lastSwitchAt >= next.minSwitchHoldMs;
+    const currentScore = Number(scores?.[next.currentDecision.key] ?? 0);
+    if (heldLongEnough && currentScore <= next.exitConfidence) {
+      next.currentDecision = leaderCandidate;
+      next.lastSwitchAt = now;
+      switched = true;
+    }
+  } else if (next.currentDecision && leaderKey === next.currentDecision.key && votesMet) {
+    next.currentDecision = { ...next.currentDecision, ...leaderCandidate };
+  }
+
+  return { stabilizer: next, decision: next.currentDecision, switched, voteCount, medianConfidence };
+}
+
+function applyStableDecision(candidate, now, scores = null) {
+  const scoreMap = scores || { [candidate.key]: Number(candidate.confidence || 0) };
+  const result = advanceEmotionStability(state.emotionStabilizer, { candidate, scores: scoreMap, now, allowUpdate: true });
+  state.emotionStabilizer = result.stabilizer;
+  state.currentDecision = result.decision ? { ...result.decision } : null;
+  state.pendingDecisionKey = result.stabilizer.pendingKey;
+  state.pendingDecisionCount = result.voteCount;
+  state.lastDecisionSwitchAt = result.stabilizer.lastSwitchAt;
 
   if (!state.currentDecision) {
     return {
@@ -2920,7 +3214,7 @@ function applyStableDecision(candidate, now) {
       confidenceLevel: "穩定中",
       isUncertain: true,
       auxiliary: candidate.auxiliary,
-      reason: `需連續 ${STABILITY_REQUIRED_COUNT} 次，目前 ${state.pendingDecisionCount} 次`,
+      reason: `需最近 ${STABILITY_VOTE_WINDOW} 幀至少 ${STABILITY_REQUIRED_VOTES} 票並穩定 ${STABILITY_DWELL_MS}ms，目前 ${result.voteCount} 票`,
       rawTop: candidate.rawTop,
     };
   }
@@ -2994,6 +3288,7 @@ function resetDetectionState() {
   state.smoothedRawScores = zeroRawScores();
   state.primaryPercentages = zeroPrimaryScores();
   state.currentDecision = null;
+  state.emotionStabilizer = createEmotionStabilityState();
   state.pendingDecisionKey = "";
   state.pendingDecisionCount = 0;
   state.lastDecisionSwitchAt = 0;
@@ -3423,6 +3718,8 @@ function stopApp(options = {}) {
   state.running = false;
   state.pausedForHidden = false;
   state.calibratingNeutral = false;
+  state.calibrationSession = null;
+  state.warmupEndsAt = 0;
   if (state.burstCapturing) stopBurstCapture("辨識已停止");
   calibrateNeutralButton.classList.remove("is-calibrating");
   cancelAnimationFrame(state.animationId);
@@ -3939,6 +4236,80 @@ function updateDiagnosticsPanel() {
   } catch {}
 }
 
+function createSessionDiagnostics(now = Date.now()) {
+  return {
+    startedAt: Number(now) || 0,
+    events: [],
+    frameCount: 0,
+    qualitySum: 0,
+    qualitySamples: 0,
+    confidenceSum: 0,
+    confidenceSamples: 0,
+    qualityIssueCounts: {},
+  };
+}
+
+function recordSessionEvent(session, event = {}) {
+  const next = {
+    ...session,
+    events: Array.isArray(session?.events) ? session.events.map((entry) => ({ ...entry })) : [],
+    qualityIssueCounts: { ...(session?.qualityIssueCounts || {}) },
+  };
+  const type = String(event.type || "").slice(0, 40);
+  const eventState = String(event.state || "").slice(0, 80);
+  if (!type) return next;
+  const lastOfType = [...next.events].reverse().find((entry) => entry.type === type);
+  if (lastOfType?.state === eventState) return next;
+  const safe = { type, state: eventState, atMs: Math.max(0, Number(event.now || 0) - Number(next.startedAt || 0)) };
+  for (const [key, value] of Object.entries(event.details || {})) {
+    if (typeof value === "string") safe[key] = value.slice(0, 120);
+    else if (typeof value === "number" && Number.isFinite(value)) safe[key] = value;
+    else if (typeof value === "boolean") safe[key] = value;
+  }
+  next.events.push(safe);
+  while (next.events.length > 200) next.events.shift();
+  return next;
+}
+
+function accumulateSessionFrame(session, frame = {}) {
+  const next = {
+    ...session,
+    events: Array.isArray(session?.events) ? session.events.map((entry) => ({ ...entry })) : [],
+    qualityIssueCounts: { ...(session?.qualityIssueCounts || {}) },
+  };
+  next.frameCount = Number(next.frameCount || 0) + 1;
+  if (Number.isFinite(Number(frame.faceQuality))) {
+    next.qualitySum = Number(next.qualitySum || 0) + Number(frame.faceQuality);
+    next.qualitySamples = Number(next.qualitySamples || 0) + 1;
+  }
+  if (Number.isFinite(Number(frame.confidence))) {
+    next.confidenceSum = Number(next.confidenceSum || 0) + Number(frame.confidence);
+    next.confidenceSamples = Number(next.confidenceSamples || 0) + 1;
+  }
+  for (const flag of frame.qualityFlags || []) {
+    const key = String(flag).slice(0, 40);
+    next.qualityIssueCounts[key] = Number(next.qualityIssueCounts[key] || 0) + 1;
+  }
+  return next;
+}
+
+function buildSessionSummary(session, now = Date.now()) {
+  const events = Array.isArray(session?.events) ? session.events : [];
+  const count = (type, state) => events.filter((event) => event.type === type && event.state === state).length;
+  const round = (value) => Math.round(value * 1000) / 1000;
+  return {
+    durationMs: Math.max(0, Number(now || 0) - Number(session?.startedAt || 0)),
+    frameCount: Number(session?.frameCount || 0),
+    averageFaceQuality: session?.qualitySamples ? round(Number(session.qualitySum || 0) / session.qualitySamples) : null,
+    averageConfidence: session?.confidenceSamples ? round(Number(session.confidenceSum || 0) / session.confidenceSamples) : null,
+    faceLostCount: count("face", "lost"),
+    reacquireCount: count("face", "reacquired"),
+    emotionSwitchCount: events.filter((event) => event.type === "emotion").length,
+    qualityIssueCounts: { ...(session?.qualityIssueCounts || {}) },
+    eventCount: events.length,
+  };
+}
+
 // 純函式：組診斷報告物件（不碰 DOM，便於測試與匯出）。
 function buildDiagnosticsReport(input = {}) {
   return {
@@ -3960,6 +4331,8 @@ function buildDiagnosticsReport(input = {}) {
     // v16-6-12：最近一幀的偵測診斷（finalConfidence / raw 與平滑分數 / margin / 品質旗標 /
     // 主臉索引 / 臉數 / 不確定原因），Android 實機回報時可直接判讀。
     detection: input.detection || null,
+    transitionLog: Array.isArray(input.transitionLog) ? input.transitionLog : [],
+    sessionSummary: input.sessionSummary || null,
     policy: {
       stabilityRequiredCount: STABILITY_REQUIRED_COUNT,
       uncertainThreshold: FINAL_CONFIDENCE_MIN,
@@ -3986,6 +4359,8 @@ function exportDiagnostics() {
       fallbackHistory: state.fallbackHistory,
       qualityGate: state.lastQualityGate,
       detection: state.lastDetectionDiag,
+      transitionLog: state.sessionDiagnostics?.events || [],
+      sessionSummary: buildSessionSummary(state.sessionDiagnostics, Date.now()),
     });
     const blob = new Blob([JSON.stringify(report, null, 2)], {
       type: "application/json;charset=utf-8",
@@ -4419,6 +4794,18 @@ window.__emotionAppTestHooks = {
   advanceReacquireState,
   areLandmarksStable,
   createReacquireHeldSnapshot,
+  CAPTURE_PHASES,
+  resolveCapturePhase,
+  computeLandmarkIntegrity,
+  evaluateCalibrationQuality,
+  createBaselineCalibrationSession,
+  advanceBaselineCalibration,
+  createEmotionStabilityState,
+  advanceEmotionStability,
+  createSessionDiagnostics,
+  recordSessionEvent,
+  accumulateSessionFrame,
+  buildSessionSummary,
   canWriteEmotionRecords,
   normalizeRawScores,
   calibrateEmotion,
@@ -4495,11 +4882,20 @@ window.__emotionAppTestHooks = {
   stopCameraForTest: stopCameraOnly,
   detectEmotionForTest: detectEmotion,
   resetDetectionStateForTest: resetDetectionState,
+  setRunningForTest: (running) => { state.running = Boolean(running); },
+  startNeutralCalibrationForTest: startNeutralCalibration,
   getState: () => ({
     running: state.running,
     modelReady: state.modelReady,
     primaryPercentages: { ...state.primaryPercentages },
     currentDecision: state.currentDecision ? { ...state.currentDecision } : null,
+    calibratingNeutral: state.calibratingNeutral,
+    calibrationSession: state.calibrationSession
+      ? { ...state.calibrationSession, samples: [...state.calibrationSession.samples], blendshapeSamples: [...state.calibrationSession.blendshapeSamples] }
+      : null,
+    warmupEndsAt: state.warmupEndsAt,
+    emotionHistoryLength: state.emotionHistory.length,
+    blendshapeHistoryLength: state.blendshapeHistory.length,
     latestSnapshot: state.latestSnapshot ? { ...state.latestSnapshot } : null,
     validationSamples: state.validationSamples.map((sample) => ({ ...sample })),
     reacquire: { ...state.reacquireStabilizer, lastLandmarks: null },

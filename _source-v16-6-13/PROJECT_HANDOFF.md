@@ -27,8 +27,9 @@
   實機驗收勾選表 9 項＋匯出驗收報告 JSON（localStorage per 版本）、本機測試紀錄＋人工確認五鈕
   （快樂/生氣/悲傷/平靜/不確定；只存文字與分數不存影像，CSV/JSON 匯出、可清除、上限 500 筆）；
   新增 test-maintenance.mjs；未動情緒權重/browInnerUp 0.45/距離門檻，未破壞 v16-6-11/12 機制）。
-  iPhone 已實機通過（v16-6-8 時點）；**Android 全部待實機確認**（見 PROTOTYPE_V16.md「v16-6-13」清單，
-  需附實機診斷 JSON／驗收報告 JSON／測試紀錄才可標通過）。快取名稱 `emotion-mvp-v16-6-13`。
+  iPhone 曾於 v16-6-8 時點實機通過；本次新增的 baseline／品質 gate／穩定器／session diagnostics 仍需重新實測，
+  **Android 全部待實機確認**（見 PROTOTYPE_V16.md「v16-6-13」清單，
+  需附實機診斷 JSON／驗收報告 JSON／測試紀錄才可標通過）。快取名稱 `emotion-mvp-v16-6-13-offline-2`。
   v16-6-12 準確度穩定化（margin、多幀中位數、品質裁定、finalConfidence 降權）。
   v16-6-11 Android/iOS 相容性強化（preflight、階梯 fallback、watchdog、多人主臉、quality gate、診斷面板）。
   v16-6-10 修 v16-6-9 驗收問題（漏偵測不立即歸零、STABILITY 5、55% 門檻、numFaces 2）。
@@ -63,6 +64,16 @@
 - 中性校正：保持面無表情 2 秒記錄個人基準，之後用「相對你中性臉的變化量」判斷，
   讓細微表情抓得到、又不誤判你自己的靜止臉。
 
+## 本次來源分支新增（尚未部署／待實機）
+
+- Camera warm-up：相機播放後 1 秒不寫入任何 baseline 或平滑歷史；相機切換／恢復會重新暖機。
+- Baseline Calibration：沒有既存 baseline 時自動收集連續 2 秒自然表情；品質不足會清空本次進度，不覆寫原有 baseline。
+- Face Quality gating：納入 yaw／左右側臉、低光、背光、既有真實 blurScore、多人／距離，以及 landmark 整體、雙眼與嘴部完整度；遮擋只能標記為「可能遮擋」，不是物件遮擋辨識。
+- 單一 Emotion Stabilizer：整合 7 幀 median／5 票 voting／55 進入與 42 離開 hysteresis／300ms dwell／1200ms switch hold，取代舊的獨立連續計數切換邏輯。
+- Event diagnostics：只在 capture、calibration、face、quality、emotion 狀態改變時記錄，最多 200 筆；Diagnostics JSON 增加 transition log 與 session summary，不改 CSV。
+- Adaptive threshold 未加入：目前固定回歸資料沒有證明它優於固定門檻；避免加入未驗證公式或 Confidence×FaceQuality 類乘法作為新判定規則。
+- PWA 快取更新為 `emotion-mvp-v16-6-13-offline-2`，讓既有安裝版能收到本次 `app.js`；MediaPipe 仍為 0.10.35，模型與本機 runtime 路徑不變。
+
 ## 待辦 / 下一步
 
 1. （第一輪已校準，下一輪待多人資料）門檻校準：v16-6-4 起，驗證模式 CSV 會記錄每筆樣本的
@@ -78,14 +89,15 @@
 2. iPhone 17 Pro 與一支 Android 完整實機驗收（穩定性、效能/發熱、離線、加入主畫面）。
    可用 v16-6 的「實機驗收面板」逐機確認：離線就緒燈、是否已以 App 模式執行、
    FPS/延遲/是否掉進 CPU 相容模式，並「匯出驗收報告」逐機留存對照。
-3. 驗證 Re-acquire 五幀等待、blurScore、安全降級與 Replay 指標是否和 iPhone／Android 真機觀察一致。
+3. 以 iPhone 17 Pro 優先實測首次 1 秒暖機＋2 秒 baseline：刻意在校正途中轉左右側臉、遮嘴、降低光線，再恢復正臉，確認低品質不會完成 baseline；同時匯出 Diagnostics JSON 比對 transition log 與 session summary。
+4. 驗證 Re-acquire 五幀等待、blurScore、安全降級與 Replay 指標是否和 iPhone／Android 真機觀察一致。
 
 ## 部署方式
 
 - 正式站使用 GitHub Pages，來源固定為 `gh-pages` branch 的 `/ (root)`。
 - 功能開發先在來源 branch 完成測試並建立 Pull Request；PR 不直接修改或合併 `gh-pages`。
 - 只有收到明確部署指示後，才另行同步已驗證內容到 `gh-pages`；不得由一般功能提交自動部署。
-- PWA 快取版本與模型版本的變更都必須另外審查，本次功能不調整。
+- PWA 快取名稱已由 `offline-1` 更新為 `offline-2` 以交付新版 App 外殼；模型版本與模型檔未調整。
 
 ## 與 Claude 協作的提醒
 
@@ -96,5 +108,5 @@
 
 index.html / app.js / styles.css / sw.js / manifest.webmanifest / icons/
 本機工具（不影響 PWA 運作）：test-acceptance.mjs（25 項）、test-compat.mjs（53 項）、test-accuracy.mjs（51 項）、
-test-maintenance.mjs（42 項）、test-reacquire.mjs、test-blur.mjs、replay-test.mjs、diag-run.mjs 與 analyze-signals.mjs。
+test-maintenance.mjs（42 項）、test-reacquire.mjs、test-blur.mjs、replay-test.mjs、test-stability-quality.mjs、diag-run.mjs 與 analyze-signals.mjs。
 （說明文件：PROTOTYPE_V16.md 有完整版本演進；本檔為精簡交接版）
