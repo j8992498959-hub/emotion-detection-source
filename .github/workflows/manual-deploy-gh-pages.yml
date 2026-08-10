@@ -49,7 +49,7 @@ jobs:
           set -euo pipefail
           SOURCE_DIR="_source-v16-6-13"
           RELEASE_DIR="$RUNNER_TEMP/pwa-release"
-          RUNTIME_FILES=("_redirects" "app.js" "index.html" "manifest.webmanifest" "styles.css" "sw.js" "THIRD_PARTY_LICENSES.md")
+          RUNTIME_FILES=("_redirects" "app.js" "index.html" "manifest.webmanifest" "styles.css" "sw.js" "THIRD_PARTY_LICENSES.txt")
           RUNTIME_DIRS=("icons" "models" "vendor")
 
           mkdir -p "$RELEASE_DIR"

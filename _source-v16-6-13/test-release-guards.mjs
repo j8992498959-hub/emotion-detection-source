@@ -7,6 +7,10 @@ const read = (name) => fs.readFileSync(new URL(`./${name}`, import.meta.url), "u
 const appSource = read("app.js");
 const workflowUrl = new URL("../.github/workflows/manual-deploy-gh-pages.yml", import.meta.url);
 const workflowSource = fs.existsSync(workflowUrl) ? fs.readFileSync(workflowUrl, "utf8") : "";
+const parseBashArray = (source, variableName) => {
+  const match = source.match(new RegExp(`${variableName}=\\(([^)]*)\\)`));
+  return match ? [...match[1].matchAll(/"([^"]+)"/g)].map((item) => item[1]) : [];
+};
 
 function mkEl(id = "") {
   const el = { id, _text: "", hidden: false, disabled: false, width: 640, height: 480, value: "", readyState: 4,
@@ -68,7 +72,12 @@ const requiredWorkflowChecks = [
   "test-blur.mjs", "replay-test.mjs", "test-release-guards.mjs", "test-offline-package.mjs", "test-stability-quality.mjs", "diag-run.mjs",
 ];
 check("手動部署前執行完整現有驗證", requiredWorkflowChecks.every((command) => workflowSource.includes(command)));
-check("部署 staging 只由 source PWA allowlist 建立", workflowSource.includes('SOURCE_DIR="_source-v16-6-13"') && workflowSource.includes('RELEASE_DIR="$RUNNER_TEMP/pwa-release"') && workflowSource.includes('RUNTIME_FILES=("_redirects" "app.js" "index.html" "manifest.webmanifest" "styles.css" "sw.js" "THIRD_PARTY_LICENSES.md")') && workflowSource.includes('RUNTIME_DIRS=("icons" "models" "vendor")') && !workflowSource.includes('cp -R "$SOURCE_DIR/."'));
+const runtimeFiles = parseBashArray(workflowSource, "RUNTIME_FILES");
+const runtimeDirs = parseBashArray(workflowSource, "RUNTIME_DIRS");
+check("部署 staging 只由 source PWA allowlist 建立", workflowSource.includes('SOURCE_DIR="_source-v16-6-13"') && workflowSource.includes('RELEASE_DIR="$RUNNER_TEMP/pwa-release"') && runtimeFiles.includes("THIRD_PARTY_LICENSES.txt") && runtimeDirs.join("|") === "icons|models|vendor" && !workflowSource.includes('cp -R "$SOURCE_DIR/."'));
+const missingRuntimeFiles = runtimeFiles.filter((file) => !fs.existsSync(new URL(`./${file}`, import.meta.url)));
+const missingRuntimeDirs = runtimeDirs.filter((dir) => !fs.existsSync(new URL(`./${dir}/`, import.meta.url)));
+check(`workflow runtime allowlist paths exist in source (${[...missingRuntimeFiles, ...missingRuntimeDirs].join(", ") || "none missing"})`, runtimeFiles.length > 0 && runtimeDirs.length > 0 && missingRuntimeFiles.length === 0 && missingRuntimeDirs.length === 0);
 check("部署只在 runner 暫存 worktree 更新 gh-pages", workflowSource.includes('PAGES_DIR="$RUNNER_TEMP/gh-pages"') && workflowSource.includes("git fetch origin gh-pages") && workflowSource.includes('git worktree add --detach "$PAGES_DIR" origin/gh-pages') && workflowSource.includes('git -C "$PAGES_DIR" push origin HEAD:gh-pages'));
 
 const verifyPosition = workflowSource.indexOf("Run complete verification");
