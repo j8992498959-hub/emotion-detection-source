@@ -13,7 +13,7 @@ python -m http.server 4173
 
 ## 自動測試
 
-使用 Node.js 依序執行：`test-compat.mjs`（53）、`test-accuracy.mjs`（51）、`test-maintenance.mjs`（42）、`test-acceptance.mjs`（25）、`test-reacquire.mjs`（22）、`test-blur.mjs`（9）、`replay-test.mjs`（10）、`test-release-guards.mjs`（8）、`test-offline-package.mjs`（60）、`test-stability-quality.mjs`（22）與 `diag-run.mjs`。
+使用 Node.js 依序執行：`test-compat.mjs`（53）、`test-accuracy.mjs`（51）、`test-maintenance.mjs`（42）、`test-acceptance.mjs`（25）、`test-reacquire.mjs`（22）、`test-blur.mjs`（9）、`replay-test.mjs`（10）、`test-release-guards.mjs`（15）、`test-offline-package.mjs`（60）、`test-stability-quality.mjs`（22）、`test-timestamp-speech-diagnostics.mjs`（34）與 `diag-run.mjs`。
 
 `fixtures/stability-quality-frames.json` 固定覆蓋正臉、左右側臉、低光、背光、模糊、可能遮擋、Face Lost／Re-acquire 與快速表情交錯。這些 JSON／VM 測試是可重複的程式回歸證據，不等同 iPhone 或 Android 的鏡頭、曝光、效能與離線實機證據。
 
@@ -21,8 +21,11 @@ python -m http.server 4173
 
 1. 相機播放後先暖機 1 秒；暖機幀不進入 baseline、blendshape 或 emotion 歷史。
 2. 沒有既存個人 baseline 時，自動要求連續 2 秒高品質自然表情；側臉、低光、背光、模糊、太遠、多人或 landmark 不完整會重置校正計時，不會建立低品質 baseline。
-3. 情緒只使用一套整合穩定器：7 幀視窗、5 票、信心中位數、55/42 進出遲滯、300ms dwell 與既有 1200ms 最短切換間隔。
-4. Diagnostics JSON 會帶出文字／數字 transition log 與 session summary；不保存照片、像素、音訊或 landmark 座標。CSV 欄位與匯出流程不變。
+3. 情緒只使用一套整合穩定器：400ms timestamp window 分成 5 個等距時間證據槽，使用時間平衡中位數，並保留 55/42 進出遲滯、300ms dwell 與既有 1200ms 最短切換間隔。
+4. 品質阻擋幀不加入 history，但會移除超過 400ms 的舊資料；Face Lost、停止、切鏡與 Re-acquire transition 會清空全部時間歷史。
+5. Diagnostics JSON 會帶出文字／數字 transition log、mouth-only activation 與 session summary；另可匯出 event-based transition CSV。既有 validation/test-log CSV 欄位與流程不變。
+6. `lateInferenceFrameCount` 是單次 `detectForVideo` 耗時大於 App 當下 cadence 的次數；`droppedInferenceOpportunityCount` 是該 inference 期間跨過的額外 cadence 槽數 `max(0, floor(inferenceMs/cadenceMs)-1)`。兩者只描述 App 推論排程，不宣稱是相機或瀏覽器硬體掉幀。
+7. 所有診斷與匯出不保存照片、影片、像素、音訊、canvas、blob、base64 或 landmark 座標。
 
 ## 電腦檢查項目
 

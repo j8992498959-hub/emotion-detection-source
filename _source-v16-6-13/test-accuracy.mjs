@@ -82,11 +82,11 @@ check("喜 .8 / 怒 .1（差距清楚）→ 非不確定", clearCall.isUncertain
 
 // ---- 2) 多幀平滑：中位數濾波抗單幀跳動 ----
 const hist = [];
-for (const v of [0.8, 0.8, 0.05, 0.8, 0.8]) h.pushEmotionHistory(hist, { happy: v, angry: 0, sad: 0, fun: 0 });
+for (const [index, v] of [0.8, 0.8, 0.05, 0.8, 0.8].entries()) h.pushEmotionHistory(hist, { happy: v, angry: 0, sad: 0, fun: 0 }, index * 80);
 check("中位數濾波：單幀跳動 0.05 不影響輸出（中位 0.8）", h.medianFilterScores(hist).happy === 0.8);
 const capHist = [];
-for (let i = 0; i < 20; i++) h.pushEmotionHistory(capHist, { happy: i / 20 });
-check("歷史長度上限 8 幀", capHist.length === 8);
+for (let i = 0; i < 20; i++) h.pushEmotionHistory(capHist, { happy: i / 20 }, i * 80);
+check("情緒歷史只保留最近 400ms", capHist.length === 6 && capHist[0].atMs === 1120 && capHist.at(-1).atMs === 1520);
 check("空歷史 → null", h.medianFilterScores([]) === null);
 
 // ---- 2b) 52 個 blendshape 加權 + blendshape 層 Temporal Smoothing ----
@@ -105,11 +105,11 @@ const weightedAngry = h.blendshapesToWeightedEmotionScores(makeBlendshapeMap({
 }));
 check("52 blendshape 加權：皺眉抿嘴樣本 angry 最高", weightedAngry.angry > 0.55 && weightedAngry.angry > weightedAngry.happy && weightedAngry.angry > weightedAngry.sad);
 const bsHist = [];
-for (const smile of [0.8, 0.8, 0.05, 0.8, 0.8, 0.8, 0.8, 0.8, 0.1]) {
-  h.pushBlendshapeHistory(bsHist, makeBlendshapeMap({ mouthSmileLeft: smile, mouthSmileRight: smile }));
+for (const [index, smile] of [0.8, 0.8, 0.05, 0.8, 0.8, 0.8, 0.8, 0.8, 0.1].entries()) {
+  h.pushBlendshapeHistory(bsHist, makeBlendshapeMap({ mouthSmileLeft: smile, mouthSmileRight: smile }), index * 80);
 }
 const smoothedBs = h.medianFilterBlendshapes(bsHist);
-check("blendshape 層最近 8 幀平滑：單幀低 smile 不拉低中位數", bsHist.length === 8 && smoothedBs.mouthSmileLeft === 0.8 && smoothedBs.mouthSmileRight === 0.8);
+check("blendshape 層最近 400ms 平滑：單一低 smile 不拉低時間中位數", bsHist.length === 6 && smoothedBs.mouthSmileLeft === 0.8 && smoothedBs.mouthSmileRight === 0.8);
 
 // ---- 2c) 個人中性基準 + Neutral Lock + 哀多證據判定 ----
 const neutralBaseline52 = makeBlendshapeMap({
@@ -169,14 +169,14 @@ check("UI 更新限速為每秒 4 次", h.shouldUpdateUi(0, 0) === true && h.sho
 h.resetDetectionStateForTest();
 const mkCand = (key) => ({ key, label: key, confidence: 80, confidenceLevel: "高信心", isUncertain: false, auxiliary: "無", rawTop: { key } });
 let r;
-for (let i = 1; i <= 5; i++) r = h.applyStableDecision(mkCand("happy"), i * 1000);
-check("連續 5 次 happy → 決策為 happy", r.key === "happy");
-r = h.applyStableDecision(mkCand("angry"), 6000);
+for (const now of [0, 100, 200, 300, 400]) r = h.applyStableDecision(mkCand("happy"), now);
+check("400ms 內五個時間槽 happy → 決策為 happy", r.key === "happy");
+r = h.applyStableDecision(mkCand("angry"), 500);
 check("單幀 angry 跳動 → 仍維持 happy（不立即切換）", r.key === "happy");
-for (let i = 7; i <= 9; i++) r = h.applyStableDecision(mkCand("angry"), i * 1000);
-check("angry 累積 4 次 → 仍維持 happy", r.key === "happy");
-r = h.applyStableDecision(mkCand("angry"), 10000);
-check("angry 連續 5 次且超過防抖 → 切換為 angry", r.key === "angry");
+for (const now of [1700, 1800, 1900, 2000]) r = h.applyStableDecision(mkCand("angry"), now);
+check("angry 累積 4 個時間槽 → 仍維持 happy", r.key === "happy");
+r = h.applyStableDecision(mkCand("angry"), 2100);
+check("angry 形成 5 個時間槽且超過防抖 → 切換為 angry", r.key === "angry");
 
 // ---- 6~9) 品質細分旗標與建議動作 ----
 const box = { x: 0, y: 0, width: 100, height: 100 };

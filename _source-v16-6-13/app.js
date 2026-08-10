@@ -1,4 +1,4 @@
-const CACHE_NAME = "emotion-mvp-v16-6-13-offline-2";
+const CACHE_NAME = "emotion-mvp-v16-6-13-offline-3";
 const APP_VERSION = "v16-6-13";
 let acceptancePerfTimer = 0; // 實機驗收面板的效能讀數計時器（在頂層 init 前宣告，避免 TDZ）。
 let detectBeatTimer = 0; // 偵測流水燈的熄滅計時器。
@@ -39,10 +39,8 @@ const FINAL_CONFIDENCE_MIN = 55; // 最終信心低於此值 → 顯示「不確
 // emotion margin：第一、二名差距 < DECISION_MARGIN(0.12) 已由既有 margin gating 判「不確定」（未修改）。
 // EMOTION_MARGIN_FULL 是 margin 對最終信心的滿分刻度：差距 ≥0.25 視為完全清楚（factor=1）。
 const EMOTION_MARGIN_FULL = 0.25;
-const EMOTION_HISTORY_LEN = 8; // 多幀平滑：保留最近 8 幀（5~10 範圍內）做中位數濾波
-const BLENDSHAPE_HISTORY_LEN = 8; // blendshape 層平滑：保留最近 8 幀原始係數
-const STABILITY_VOTE_WINDOW = 7;
-const STABILITY_REQUIRED_VOTES = 5;
+const TEMPORAL_WINDOW_MS = 400;
+const TEMPORAL_VOTE_SLOTS = 5; // 400ms 內五個等距時間證據槽，不直接計幀數
 const STABILITY_DWELL_MS = 300;
 const STABILITY_ENTER_CONFIDENCE = 55;
 const STABILITY_EXIT_CONFIDENCE = 42;
@@ -656,20 +654,56 @@ function computeLandmarkIntegrity(landmarks) {
   };
 }
 
-// 多幀平滑：把本幀主要情緒分數推入歷史（上限 EMOTION_HISTORY_LEN），只收有效臉的幀。
-function pushEmotionHistory(history, scores, maxLen = EMOTION_HISTORY_LEN) {
-  history.push({ ...scores });
-  while (history.length > maxLen) history.shift();
+function resolveTemporalNow(history, now) {
+  if (Number.isFinite(Number(now))) return Number(now);
+  const last = history?.[history.length - 1];
+  return Number.isFinite(Number(last?.atMs)) ? Number(last.atMs) + TEMPORAL_WINDOW_MS / TEMPORAL_VOTE_SLOTS : 0;
+}
+
+function pruneTemporalHistory(history, now, windowMs = TEMPORAL_WINDOW_MS) {
+  if (!Array.isArray(history)) return history;
+  const cutoff = Number(now) - Math.max(1, Number(windowMs) || TEMPORAL_WINDOW_MS);
+  while (history.length && Number(history[0]?.atMs) < cutoff) history.shift();
   return history;
 }
 
-// 中位數濾波：對歷史內每個情緒鍵取中位數，單幀跳動（雜訊尖峰）不會影響輸出。
-function medianFilterScores(history) {
+function sampleTemporalHistory(history, now, windowMs = TEMPORAL_WINDOW_MS, slotCount = TEMPORAL_VOTE_SLOTS) {
+  if (!Array.isArray(history) || history.length === 0) return [];
+  if (!history.some((entry) => Object.prototype.hasOwnProperty.call(entry || {}, "atMs"))) {
+    return history.map((value) => ({ atMs: null, value }));
+  }
+  const end = resolveTemporalNow(history, now);
+  const width = Math.max(1, Number(windowMs) || TEMPORAL_WINDOW_MS);
+  const slots = Math.max(1, Number(slotCount) || TEMPORAL_VOTE_SLOTS);
+  const valid = history
+    .filter((entry) => Number.isFinite(Number(entry?.atMs)) && Number(entry.atMs) >= end - width && Number(entry.atMs) <= end)
+    .sort((a, b) => Number(a.atMs) - Number(b.atMs));
+  const sampled = [];
+  let cursor = -1;
+  for (let index = 1; index <= slots; index += 1) {
+    const slotAt = end - width + (width * index) / slots;
+    while (cursor + 1 < valid.length && Number(valid[cursor + 1].atMs) <= slotAt + 0.0001) cursor += 1;
+    if (cursor >= 0) sampled.push({ atMs: slotAt, value: valid[cursor].value });
+  }
+  return sampled;
+}
+
+function pushEmotionHistory(history, scores, now, windowMs = TEMPORAL_WINDOW_MS) {
+  const atMs = resolveTemporalNow(history, now);
+  pruneTemporalHistory(history, atMs, windowMs);
+  history.push({ atMs, value: { ...scores } });
+  return history;
+}
+
+// 時間平衡中位數：以五個等距時間槽取樣，避免高 FPS 幀數支配結果。
+function medianFilterScores(history, now, windowMs = TEMPORAL_WINDOW_MS) {
   if (!Array.isArray(history) || history.length === 0) return null;
-  const keys = Object.keys(history[history.length - 1] || {});
+  const frames = sampleTemporalHistory(history, now, windowMs).map((entry) => entry.value || {});
+  if (!frames.length) return null;
+  const keys = Object.keys(frames[frames.length - 1] || {});
   const out = {};
   for (const k of keys) {
-    const vals = history.map((h) => Number(h?.[k]) || 0).sort((a, b) => a - b);
+    const vals = frames.map((frame) => Number(frame?.[k]) || 0).sort((a, b) => a - b);
     const mid = Math.floor(vals.length / 2);
     out[k] = vals.length % 2 ? vals[mid] : (vals[mid - 1] + vals[mid]) / 2;
   }
@@ -694,23 +728,77 @@ function applyBlendshapeNeutralBaseline(bs = {}, baseline = state.neutralBlendsh
   );
 }
 
-function pushBlendshapeHistory(history, blendshapes, maxLen = BLENDSHAPE_HISTORY_LEN) {
-  history.push(normalizeBlendshapeMap(blendshapes));
-  while (history.length > maxLen) history.shift();
+function pushBlendshapeHistory(history, blendshapes, now, windowMs = TEMPORAL_WINDOW_MS) {
+  const atMs = resolveTemporalNow(history, now);
+  pruneTemporalHistory(history, atMs, windowMs);
+  history.push({ atMs, value: normalizeBlendshapeMap(blendshapes) });
   return history;
 }
 
-function medianFilterBlendshapes(history) {
+function medianFilterBlendshapes(history, now, windowMs = TEMPORAL_WINDOW_MS) {
   if (!Array.isArray(history) || history.length === 0) return null;
+  const frames = sampleTemporalHistory(history, now, windowMs).map((entry) => entry.value || {});
+  if (!frames.length) return null;
   const out = {};
   for (const name of MEDIAPIPE_BLENDSHAPE_NAMES) {
-    const vals = history
+    const vals = frames
       .map((frame) => Number(frame?.[name] || 0))
       .filter(Number.isFinite)
       .sort((a, b) => a - b);
     out[name] = vals.length ? vals[Math.floor(vals.length / 2)] : 0;
   }
   return out;
+}
+
+function valueRange(values) {
+  const finite = values.map(Number).filter(Number.isFinite);
+  return finite.length ? Math.max(...finite) - Math.min(...finite) : 0;
+}
+
+function computeMouthOnlyActivation(history, now, windowMs = TEMPORAL_WINDOW_MS) {
+  const frames = sampleTemporalHistory(history, now, windowMs).map((entry) => normalizeBlendshapeMap(entry.value || {}));
+  if (frames.length < 3) return { active: false, activation: 0, mouthMotion: 0, corroboration: 0 };
+  const avg = (frame, left, right) => (Number(frame[left] || 0) + Number(frame[right] || 0)) / 2;
+  const mouthSeries = {
+    jaw: frames.map((frame) => frame.jawOpen || 0),
+    lower: frames.map((frame) => avg(frame, "mouthLowerDownLeft", "mouthLowerDownRight")),
+    frown: frames.map((frame) => avg(frame, "mouthFrownLeft", "mouthFrownRight")),
+    pucker: frames.map((frame) => frame.mouthPucker || 0),
+    shrug: frames.map((frame) => frame.mouthShrugLower || 0),
+  };
+  const mouthMotion = Math.max(...Object.values(mouthSeries).map(valueRange));
+  const corroboration = Math.max(
+    ...frames.map((frame) => Math.max(
+      avg(frame, "mouthSmileLeft", "mouthSmileRight"),
+      avg(frame, "cheekSquintLeft", "cheekSquintRight"),
+      avg(frame, "eyeWideLeft", "eyeWideRight"),
+      avg(frame, "browDownLeft", "browDownRight"),
+      frame.browInnerUp || 0,
+      avg(frame, "browOuterUpLeft", "browOuterUpRight"),
+      avg(frame, "noseSneerLeft", "noseSneerRight")
+    ))
+  );
+  const motionScore = clamp01((mouthMotion - 0.18) / 0.35);
+  const activation = Math.round(clamp01(motionScore * (1 - clamp01(corroboration / 0.35))) * 1000) / 1000;
+  return { active: activation >= 0.5, activation, mouthMotion, corroboration };
+}
+
+function applyMouthOnlyGuard(candidate, mouthOnly = {}, currentDecision = null) {
+  const original = candidate ? { ...candidate } : null;
+  const blocked = Boolean(mouthOnly?.active && original && ["happy", "sad"].includes(original.key) && currentDecision?.key !== original.key);
+  if (!blocked) return { blocked: false, decision: original };
+  return {
+    blocked: true,
+    decision: {
+      ...original,
+      key: "uncertain",
+      label: INTERNAL_LABELS.uncertain,
+      confidenceLevel: "不確定",
+      isUncertain: true,
+      auxiliary: appendTip(original.auxiliary, "僅嘴部持續活動"),
+      reason: "mouth-only activation：缺少 cheek、eye 或 brow 情緒佐證",
+    },
+  };
 }
 
 function weightedBlendshapeScore(bs, weights) {
@@ -1173,8 +1261,10 @@ const state = {
   lastError: null, // { t, message }
   lastQualityGate: null, // 最近一次的 quality gate 分數（診斷用）
   lastLoopAt: 0, // 偵測迴圈上次執行時間（判斷迴圈曾暫停，重置靜默 watchdog 基準）
-  emotionHistory: [], // v16-6-12 多幀平滑：最近 EMOTION_HISTORY_LEN 幀的主要情緒分數
-  blendshapeHistory: [], // v16-6-14 blendshape 層最近 8 幀平滑
+  emotionHistory: [], // 最近 400ms、帶 timestamp 的主要情緒分數
+  blendshapeHistory: [], // 最近 400ms、帶 timestamp 的 blendshape
+  mouthOnlyActivation: 0,
+  mouthOnlyActive: false,
   lastStableDisplayDecision: null, // 低信心幀維持上一個穩定顯示結果
   lastUiUpdateAt: -Infinity, // UI 最多每秒更新 4 次，推論迴圈仍即時執行
   lastDetectionDiag: null, // v16-6-12 每幀診斷（finalConfidence / margin / flags…，匯出診斷 JSON 用）
@@ -1262,6 +1352,7 @@ const diagActual = $("#diagActual");
 const diagLastError = $("#diagLastError");
 const diagFallbacks = $("#diagFallbacks");
 const exportDiagnosticsButton = $("#exportDiagnosticsButton");
+const exportTransitionCsvButton = $("#exportTransitionCsvButton");
 
 // ---- v16-6-13 更新提示 / 維護工具 / 驗收勾選表 / 測試紀錄 ----
 const updateBanner = $("#updateBanner");
@@ -2149,6 +2240,7 @@ async function detectEmotion(now = performance.now()) {
 
   let result;
   const startedAt = performance.now();
+  const cadenceMs = perf.intervalMs;
   // detectForVideo（VIDEO 模式）要求時間戳嚴格遞增，否則部分裝置會丟錯。
   const ts = Math.max(startedAt, (state.lastVideoTs || 0) + 1);
   state.lastVideoTs = ts;
@@ -2162,7 +2254,9 @@ async function detectEmotion(now = performance.now()) {
     }
     throw error;
   }
-  notePerf(performance.now() - startedAt);
+  const inferenceMs = performance.now() - startedAt;
+  notePerf(inferenceMs);
+  state.sessionDiagnostics = recordSessionInference(state.sessionDiagnostics, { inferenceMs, cadenceMs });
   pulseDetectBeat(); // detectForVideo 成功跑完就閃一下（不論有沒有偵測到臉）。
   // watchdog 記錄：推論成功 → 重置連續失敗計數與靜默計時。
   state.lastDetectOkAt = performance.now();
@@ -2216,6 +2310,7 @@ async function detectEmotion(now = performance.now()) {
       state: "reacquired",
       now: Date.now(),
     });
+    clearTemporalHistories(state);
   }
   clearOverlay();
   drawFaceBox(box);
@@ -2317,6 +2412,13 @@ async function detectEmotion(now = performance.now()) {
     ["sideFace", "dark", "backlit", "blurry", "tooFar", "multiFace", "landmarkIncomplete", "possibleOcclusion"].includes(flag)
   );
   if (trackingBlocked) {
+    pruneTemporalHistory(state.blendshapeHistory, now, TEMPORAL_WINDOW_MS);
+    pruneTemporalHistory(state.emotionHistory, now, TEMPORAL_WINDOW_MS);
+    state.emotionStabilizer = advanceEmotionStability(state.emotionStabilizer, {
+      candidate: null,
+      now,
+      allowUpdate: false,
+    }).stabilizer;
     const action = suggestAction(captureQualityFlags);
     qualityLabel.textContent = captureQualityFlags.map((flag) => QUALITY_FLAG_LABELS[flag]).filter(Boolean).join("；") || "品質不足";
     hintText.textContent = action || "請改善畫面品質";
@@ -2342,9 +2444,20 @@ async function detectEmotion(now = performance.now()) {
     return;
   }
 
-  pushBlendshapeHistory(state.blendshapeHistory, bs);
+  pushBlendshapeHistory(state.blendshapeHistory, bs, now, TEMPORAL_WINDOW_MS);
   const smoothedBlendshapes =
-    medianFilterBlendshapes(state.blendshapeHistory) || normalizeBlendshapeMap(bs);
+    medianFilterBlendshapes(state.blendshapeHistory, now, TEMPORAL_WINDOW_MS) || normalizeBlendshapeMap(bs);
+  const mouthOnly = computeMouthOnlyActivation(state.blendshapeHistory, now, TEMPORAL_WINDOW_MS);
+  if (mouthOnly.active !== state.mouthOnlyActive) {
+    state.sessionDiagnostics = recordSessionEvent(state.sessionDiagnostics, {
+      type: "mouthOnly",
+      state: mouthOnly.active ? "active" : "inactive",
+      now: Date.now(),
+      details: { mouthOnlyActivation: mouthOnly.activation },
+    });
+  }
+  state.mouthOnlyActive = mouthOnly.active;
+  state.mouthOnlyActivation = mouthOnly.activation;
   const signals = deriveSignals(smoothedBlendshapes);
 
   // blendshape → 五類偽機率 → 沿用既有平滑 / 校正 / 穩定 / UI 流程。
@@ -2361,11 +2474,14 @@ async function detectEmotion(now = performance.now()) {
   const smoothedRawScores = smoothRawScores(rawScores, frameTrust);
   const rawPercentages = toRoundedPercentages(smoothedRawScores, RAW_EMOTIONS);
   const calibration = calibrateEmotion(smoothedRawScores, rawPercentages, quality);
+  const mouthGuard = applyMouthOnlyGuard(calibration.decision, mouthOnly, state.currentDecision);
 
-  // v16-6-12 多幀平滑：主要情緒分數推入歷史（僅有效臉幀），中位數濾波後供顯示 / margin / 診斷。
-  // 決策管線（EMA 平滑 → 連續 5 次穩定 → 1.2s 防抖）完全不變，這層只再壓掉單幀雜訊尖峰。
-  pushEmotionHistory(state.emotionHistory, calibration.primaryScores);
-  const smoothedPrimary = medianFilterScores(state.emotionHistory) || calibration.primaryScores;
+  if (mouthGuard.blocked) {
+    pruneTemporalHistory(state.emotionHistory, now, TEMPORAL_WINDOW_MS);
+  } else {
+    pushEmotionHistory(state.emotionHistory, calibration.primaryScores, now, TEMPORAL_WINDOW_MS);
+  }
+  const smoothedPrimary = medianFilterScores(state.emotionHistory, now, TEMPORAL_WINDOW_MS) || calibration.primaryScores;
   const smoothedPercentages = Object.fromEntries(
     PRIMARY_EMOTIONS.map((item) => [
       item.key,
@@ -2374,7 +2490,12 @@ async function detectEmotion(now = performance.now()) {
   );
   const emotionMargin = computeEmotionMargin(smoothedPrimary);
   const priorStableKey = state.currentDecision?.key || "";
-  let stableDecision = applyStableDecision(calibration.decision, now, smoothedPercentages);
+  let stableDecision = applyStableDecision(
+    mouthGuard.decision,
+    now,
+    smoothedPercentages,
+    !mouthGuard.blocked
+  );
   if (state.currentDecision?.key && state.currentDecision.key !== priorStableKey) {
     state.sessionDiagnostics = recordSessionEvent(state.sessionDiagnostics, {
       type: "emotion",
@@ -2492,6 +2613,8 @@ async function detectEmotion(now = performance.now()) {
     selectedFaceIndex: primaryIdx,
     faceCount: faces.length,
     landmarkIntegrity,
+    mouthOnlyActivation: mouthOnly.activation,
+    mouthOnlyActive: mouthOnly.active,
     updateBlocked: false,
     reasonForUncertain: stableDecision.isUncertain
       ? stableDecision.reason || stableDecision.confidenceLevel || ""
@@ -3127,8 +3250,9 @@ function calibrateEmotion(rawScores, rawPercentages, quality) {
 
 function createEmotionStabilityState(options = {}) {
   return {
-    windowSize: Number(options.windowSize || STABILITY_VOTE_WINDOW),
-    requiredVotes: Number(options.requiredVotes || STABILITY_REQUIRED_VOTES),
+    windowMs: Number(options.windowMs || TEMPORAL_WINDOW_MS),
+    voteSlots: Number(options.voteSlots || TEMPORAL_VOTE_SLOTS),
+    requiredVotes: Number(options.requiredVotes || options.voteSlots || TEMPORAL_VOTE_SLOTS),
     dwellMs: Number(options.dwellMs ?? STABILITY_DWELL_MS),
     enterConfidence: Number(options.enterConfidence ?? STABILITY_ENTER_CONFIDENCE),
     exitConfidence: Number(options.exitConfidence ?? STABILITY_EXIT_CONFIDENCE),
@@ -3154,17 +3278,25 @@ function advanceEmotionStability(stabilizer, { candidate, scores = {}, now = 0, 
     history: Array.isArray(stabilizer?.history) ? stabilizer.history.map((entry) => ({ ...entry })) : [],
     currentDecision: stabilizer?.currentDecision ? { ...stabilizer.currentDecision } : null,
   };
+  pruneTemporalHistory(next.history, now, next.windowMs);
   if (!candidate || !allowUpdate) {
+    if (!next.history.length) {
+      next.pendingKey = "";
+      next.pendingSince = null;
+    }
     return { stabilizer: next, decision: next.currentDecision, switched: false, voteCount: 0, medianConfidence: 0 };
   }
 
-  next.history.push({ key: candidate.key, confidence: Number(candidate.confidence || 0), candidate: { ...candidate } });
-  while (next.history.length > next.windowSize) next.history.shift();
+  next.history.push({
+    atMs: Number(now),
+    value: { key: candidate.key, confidence: Number(candidate.confidence || 0), candidate: { ...candidate } },
+  });
 
   const counts = {};
-  for (const entry of next.history) counts[entry.key] = (counts[entry.key] || 0) + 1;
+  const temporalVotes = sampleTemporalHistory(next.history, now, next.windowMs, next.voteSlots).map((entry) => entry.value);
+  for (const entry of temporalVotes) counts[entry.key] = (counts[entry.key] || 0) + 1;
   const leaderKey = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || candidate.key;
-  const leaderEntries = next.history.filter((entry) => entry.key === leaderKey);
+  const leaderEntries = temporalVotes.filter((entry) => entry.key === leaderKey);
   const voteCount = leaderEntries.length;
   const medianConfidence = medianNumber(leaderEntries.map((entry) => entry.confidence));
   const leaderCandidate = { ...(leaderEntries[leaderEntries.length - 1]?.candidate || candidate), confidence: Math.round(medianConfidence) };
@@ -3197,9 +3329,9 @@ function advanceEmotionStability(stabilizer, { candidate, scores = {}, now = 0, 
   return { stabilizer: next, decision: next.currentDecision, switched, voteCount, medianConfidence };
 }
 
-function applyStableDecision(candidate, now, scores = null) {
+function applyStableDecision(candidate, now, scores = null, allowUpdate = true) {
   const scoreMap = scores || { [candidate.key]: Number(candidate.confidence || 0) };
-  const result = advanceEmotionStability(state.emotionStabilizer, { candidate, scores: scoreMap, now, allowUpdate: true });
+  const result = advanceEmotionStability(state.emotionStabilizer, { candidate, scores: scoreMap, now, allowUpdate });
   state.emotionStabilizer = result.stabilizer;
   state.currentDecision = result.decision ? { ...result.decision } : null;
   state.pendingDecisionKey = result.stabilizer.pendingKey;
@@ -3207,6 +3339,7 @@ function applyStableDecision(candidate, now, scores = null) {
   state.lastDecisionSwitchAt = result.stabilizer.lastSwitchAt;
 
   if (!state.currentDecision) {
+    if (!allowUpdate) return { ...candidate };
     return {
       key: "pending",
       label: INTERNAL_LABELS.pending,
@@ -3214,12 +3347,25 @@ function applyStableDecision(candidate, now, scores = null) {
       confidenceLevel: "穩定中",
       isUncertain: true,
       auxiliary: candidate.auxiliary,
-      reason: `需最近 ${STABILITY_VOTE_WINDOW} 幀至少 ${STABILITY_REQUIRED_VOTES} 票並穩定 ${STABILITY_DWELL_MS}ms，目前 ${result.voteCount} 票`,
+      reason: `需最近 ${TEMPORAL_WINDOW_MS}ms 的 ${TEMPORAL_VOTE_SLOTS} 個時間槽皆形成一致證據，並穩定 ${STABILITY_DWELL_MS}ms，目前 ${result.voteCount} 票`,
       rawTop: candidate.rawTop,
     };
   }
 
   return { ...state.currentDecision };
+}
+
+function clearTemporalHistories(target = state) {
+  if (Array.isArray(target?.emotionHistory)) target.emotionHistory.length = 0;
+  if (Array.isArray(target?.blendshapeHistory)) target.blendshapeHistory.length = 0;
+  if (target?.emotionStabilizer) {
+    target.emotionStabilizer.history = [];
+    target.emotionStabilizer.pendingKey = "";
+    target.emotionStabilizer.pendingSince = null;
+  }
+  if (Object.prototype.hasOwnProperty.call(target || {}, "mouthOnlyActivation")) target.mouthOnlyActivation = 0;
+  if (Object.prototype.hasOwnProperty.call(target || {}, "mouthOnlyActive")) target.mouthOnlyActive = false;
+  return target;
 }
 
 function updateDecisionUi(decision, calibration, suggestion = "") {
@@ -3292,8 +3438,7 @@ function resetDetectionState() {
   state.pendingDecisionKey = "";
   state.pendingDecisionCount = 0;
   state.lastDecisionSwitchAt = 0;
-  state.emotionHistory.length = 0; // v16-6-12 多幀平滑歷史一併清空
-  state.blendshapeHistory.length = 0;
+  clearTemporalHistories(state);
   state.lastStableDisplayDecision = null;
   state.lastUiUpdateAt = -Infinity;
   perf.lastCadenceAt = 0; // 停止/暫停後重置節奏估算，避免 FPS 顯示沿用舊值。
@@ -4202,6 +4347,7 @@ function updatePerfReadout() {
 // ---- v16-6-11 診斷資訊面板 ----
 function initDiagnosticsPanel() {
   exportDiagnosticsButton.addEventListener("click", exportDiagnostics);
+  exportTransitionCsvButton.addEventListener("click", exportTransitionCsv);
   updateDiagnosticsPanel();
 }
 
@@ -4246,6 +4392,9 @@ function createSessionDiagnostics(now = Date.now()) {
     confidenceSum: 0,
     confidenceSamples: 0,
     qualityIssueCounts: {},
+    inferenceLatenciesMs: [],
+    lateInferenceFrameCount: 0,
+    droppedInferenceOpportunityCount: 0,
   };
 }
 
@@ -4254,6 +4403,7 @@ function recordSessionEvent(session, event = {}) {
     ...session,
     events: Array.isArray(session?.events) ? session.events.map((entry) => ({ ...entry })) : [],
     qualityIssueCounts: { ...(session?.qualityIssueCounts || {}) },
+    inferenceLatenciesMs: [...(session?.inferenceLatenciesMs || [])],
   };
   const type = String(event.type || "").slice(0, 40);
   const eventState = String(event.state || "").slice(0, 80);
@@ -4266,17 +4416,37 @@ function recordSessionEvent(session, event = {}) {
     else if (typeof value === "number" && Number.isFinite(value)) safe[key] = value;
     else if (typeof value === "boolean") safe[key] = value;
   }
+  if (type === "face" && eventState === "reacquired") {
+    const previousLost = [...next.events].reverse().find((entry) => entry.type === "face" && entry.state === "lost");
+    if (previousLost) safe.reacquireLatencyMs = Math.max(0, safe.atMs - Number(previousLost.atMs || 0));
+  }
   next.events.push(safe);
   while (next.events.length > 200) next.events.shift();
   return next;
 }
 
-function accumulateSessionFrame(session, frame = {}) {
+function recordSessionInference(session, timing = {}) {
   const next = {
     ...session,
     events: Array.isArray(session?.events) ? session.events.map((entry) => ({ ...entry })) : [],
     qualityIssueCounts: { ...(session?.qualityIssueCounts || {}) },
+    inferenceLatenciesMs: [...(session?.inferenceLatenciesMs || [])],
   };
+  const inferenceMs = Number(timing.inferenceMs);
+  const cadenceMs = Number(timing.cadenceMs);
+  if (!(Number.isFinite(inferenceMs) && inferenceMs >= 0)) return next;
+  next.inferenceLatenciesMs.push(inferenceMs);
+  while (next.inferenceLatenciesMs.length > 1000) next.inferenceLatenciesMs.shift();
+  if (Number.isFinite(cadenceMs) && cadenceMs > 0 && inferenceMs > cadenceMs) {
+    next.lateInferenceFrameCount = Number(next.lateInferenceFrameCount || 0) + 1;
+    next.droppedInferenceOpportunityCount =
+      Number(next.droppedInferenceOpportunityCount || 0) + Math.max(0, Math.floor(inferenceMs / cadenceMs) - 1);
+  }
+  return next;
+}
+
+function accumulateSessionFrame(session, frame = {}) {
+  const next = recordSessionInference(session, frame);
   next.frameCount = Number(next.frameCount || 0) + 1;
   if (Number.isFinite(Number(frame.faceQuality))) {
     next.qualitySum = Number(next.qualitySum || 0) + Number(frame.faceQuality);
@@ -4297,6 +4467,11 @@ function buildSessionSummary(session, now = Date.now()) {
   const events = Array.isArray(session?.events) ? session.events : [];
   const count = (type, state) => events.filter((event) => event.type === type && event.state === state).length;
   const round = (value) => Math.round(value * 1000) / 1000;
+  const inferenceLatencies = (session?.inferenceLatenciesMs || []).map(Number).filter(Number.isFinite);
+  const reacquireLatencies = events
+    .filter((event) => event.type === "face" && event.state === "reacquired" && Number.isFinite(Number(event.reacquireLatencyMs)))
+    .map((event) => Number(event.reacquireLatencyMs));
+  const emotionStates = events.filter((event) => event.type === "emotion");
   return {
     durationMs: Math.max(0, Number(now || 0) - Number(session?.startedAt || 0)),
     frameCount: Number(session?.frameCount || 0),
@@ -4304,10 +4479,30 @@ function buildSessionSummary(session, now = Date.now()) {
     averageConfidence: session?.confidenceSamples ? round(Number(session.confidenceSum || 0) / session.confidenceSamples) : null,
     faceLostCount: count("face", "lost"),
     reacquireCount: count("face", "reacquired"),
-    emotionSwitchCount: events.filter((event) => event.type === "emotion").length,
+    emotionSwitchCount: Math.max(0, emotionStates.length - 1),
+    inferenceMeanMs: inferenceLatencies.length ? round(inferenceLatencies.reduce((sum, value) => sum + value, 0) / inferenceLatencies.length) : null,
+    inferenceP95Ms: inferenceLatencies.length ? round(computePercentile(inferenceLatencies, 95)) : null,
+    lateInferenceFrameCount: Number(session?.lateInferenceFrameCount || 0),
+    droppedInferenceOpportunityCount: Number(session?.droppedInferenceOpportunityCount || 0),
+    reacquireLatencyLastMs: reacquireLatencies.length ? reacquireLatencies[reacquireLatencies.length - 1] : null,
+    reacquireLatencyMeanMs: reacquireLatencies.length ? round(reacquireLatencies.reduce((sum, value) => sum + value, 0) / reacquireLatencies.length) : null,
+    reacquireLatencyP95Ms: reacquireLatencies.length ? round(computePercentile(reacquireLatencies, 95)) : null,
     qualityIssueCounts: { ...(session?.qualityIssueCounts || {}) },
     eventCount: events.length,
   };
+}
+
+function buildTransitionCsv(events = []) {
+  const headers = ["atMs", "type", "state", "confidence", "mouthOnlyActivation", "reacquireLatencyMs"];
+  const rows = (Array.isArray(events) ? events : []).map((event) => [
+    Number.isFinite(Number(event.atMs)) ? Number(event.atMs) : "",
+    String(event.type || ""),
+    String(event.state || ""),
+    Number.isFinite(Number(event.confidence)) ? Number(event.confidence) : "",
+    Number.isFinite(Number(event.mouthOnlyActivation)) ? Number(event.mouthOnlyActivation) : "",
+    Number.isFinite(Number(event.reacquireLatencyMs)) ? Number(event.reacquireLatencyMs) : "",
+  ]);
+  return [headers, ...rows].map((row) => row.map(csvEscape).join(",")).join("\r\n");
 }
 
 // 純函式：組診斷報告物件（不碰 DOM，便於測試與匯出）。
@@ -4335,6 +4530,8 @@ function buildDiagnosticsReport(input = {}) {
     sessionSummary: input.sessionSummary || null,
     policy: {
       stabilityRequiredCount: STABILITY_REQUIRED_COUNT,
+      temporalWindowMs: TEMPORAL_WINDOW_MS,
+      temporalVoteSlots: TEMPORAL_VOTE_SLOTS,
       uncertainThreshold: FINAL_CONFIDENCE_MIN,
       missClearCount: MISS_CLEAR_COUNT,
       missClearMs: MISS_CLEAR_MS,
@@ -4374,6 +4571,15 @@ function exportDiagnostics() {
     link.remove();
     URL.revokeObjectURL(url);
   } catch {}
+}
+
+function exportTransitionCsv() {
+  const csv = buildTransitionCsv(state.sessionDiagnostics?.events || []);
+  downloadTextFile(
+    csv,
+    "text/csv;charset=utf-8",
+    `emotion-transitions-${APP_VERSION}-${formatDateForFilename(new Date())}.csv`
+  );
 }
 
 // ---- v16-6-13 共用下載 helper（純本機下載，不上傳） ----
@@ -4802,10 +5008,17 @@ window.__emotionAppTestHooks = {
   advanceBaselineCalibration,
   createEmotionStabilityState,
   advanceEmotionStability,
+  pruneTemporalHistory,
+  sampleTemporalHistory,
+  clearTemporalHistories,
+  computeMouthOnlyActivation,
+  applyMouthOnlyGuard,
   createSessionDiagnostics,
   recordSessionEvent,
+  recordSessionInference,
   accumulateSessionFrame,
   buildSessionSummary,
+  buildTransitionCsv,
   canWriteEmotionRecords,
   normalizeRawScores,
   calibrateEmotion,
@@ -4896,6 +5109,8 @@ window.__emotionAppTestHooks = {
     warmupEndsAt: state.warmupEndsAt,
     emotionHistoryLength: state.emotionHistory.length,
     blendshapeHistoryLength: state.blendshapeHistory.length,
+    mouthOnlyActivation: state.mouthOnlyActivation,
+    mouthOnlyActive: state.mouthOnlyActive,
     latestSnapshot: state.latestSnapshot ? { ...state.latestSnapshot } : null,
     validationSamples: state.validationSamples.map((sample) => ({ ...sample })),
     reacquire: { ...state.reacquireStabilizer, lastLandmarks: null },

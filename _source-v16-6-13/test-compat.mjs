@@ -97,14 +97,14 @@ check("漏 3 次（599ms）→ 不清", h.shouldClearOnMiss(3, 599) === false);
 check("漏 4 次 → 清", h.shouldClearOnMiss(4, 100) === true);
 check("距上次有臉 ≥600ms → 清", h.shouldClearOnMiss(1, 650) === true);
 
-// 5) 連續 5 次穩定才切換情緒
+// 5) 400ms 內五個等距時間證據槽才切換情緒
 h.resetDetectionStateForTest();
 const cand = { key: "happy", label: "喜", confidence: 80, confidenceLevel: "高信心", isUncertain: false, auxiliary: "無", rawTop: { key: "happy", label: "喜", score: 0.8 } };
 let r;
-for (let i = 1; i <= 4; i++) r = h.applyStableDecision(cand, i * 1000);
-check("第 4 次仍未切換（穩定中）", r.key !== "happy");
-r = h.applyStableDecision(cand, 5000);
-check("第 5 次切換為 happy", r.key === "happy");
+for (const now of [0, 100, 200, 300]) r = h.applyStableDecision(cand, now);
+check("第 4 個時間槽仍未切換（穩定中）", r.key !== "happy");
+r = h.applyStableDecision(cand, 400);
+check("第 5 個時間槽切換為 happy", r.key === "happy");
 
 // 6) 55% 不確定門檻（不得再用 40%）
 const q = { multipleFaces: false, isSideFace: false };
@@ -189,7 +189,7 @@ check("v16-6-13 驗收清單沒有任何已勾選（[x]）項目", !/- \[x\]/i.t
 check("ANDROID_TESTING 未宣稱 Android 已通過", !/Android[^\n]{0,12}已通過|實機驗證：通過/.test(androidDoc));
 
 if (failures.length === 0) {
-  console.log(`✅ 全部 ${passed} 項相容性 / 降級測試通過（exact→ideal、解析度階梯、GPU→CPU、video watchdog、landmarker watchdog、漏臉不歸零、多人主臉、連續5次穩定、quality gate、55%門檻、文件版本）。`);
+  console.log(`✅ 全部 ${passed} 項相容性 / 降級測試通過（exact→ideal、解析度階梯、GPU→CPU、video watchdog、landmarker watchdog、漏臉不歸零、多人主臉、400ms 五槽穩定、quality gate、55%門檻、文件版本）。`);
 } else {
   console.error(`❌ ${failures.length} 項失敗（通過 ${passed}）：`);
   failures.forEach((f) => console.error(`   - ${f}`));
