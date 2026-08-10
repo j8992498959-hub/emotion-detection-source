@@ -6,10 +6,10 @@
 
 ## 目前來源分支未部署增量（2026-08-10）
 
-- 原本固定 8 幀 median／7 幀 voting 改為 400ms timestamp window 與 5 個等距時間證據槽；保留 55/42 hysteresis、300ms dwell、1200ms switch hold。
+- 原本固定 8 幀 median／7 幀 voting 改為 400ms timestamp window 與 5 個等距時間證據槽，前置 raw-score EMA 亦按 elapsed time 換算 alpha；保留 55/42 hysteresis、300ms dwell、1200ms switch hold。
 - Face Lost、停止、切鏡與 Re-acquire 清空時間歷史；品質阻擋不新增樣本，並移除過期資料。
 - 新增 mouth-only activation，只用 jaw/mouth 時序及 cheek/eye/brow/nose 佐證阻擋說話造成的新 Happy/Sad，不使用麥克風、不改核心權重。
-- session summary 新增 inference mean/P95、late inference、dropped inference opportunities 與 Re-acquire latency。late 是 inference 耗時超過 App cadence；dropped opportunity 是 inference 期間跨過的額外 cadence 槽，不代表相機硬體掉幀。
+- session summary 新增完整 session 的 inference mean/P95、late inference、dropped inference opportunities、emotion switch counter 與 Re-acquire latency；最近 200 筆 transition log 截斷不影響 summary。late 是 inference 耗時超過 App cadence；dropped opportunity 是 inference 期間跨過的額外 cadence 槽，不代表相機硬體掉幀。
 - 新增獨立 event transition CSV；既有 validation/test-log CSV header 與行為不變。快取名稱同步為 `emotion-mvp-v16-6-13-offline-3`，MediaPipe 仍是 0.10.35。本來源分支尚未部署。
 
 ## 這版和 v15 的差別

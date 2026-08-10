@@ -43,12 +43,36 @@
       "id": "speaking",
       "expected": "neutral",
       "frames": [
-        { "atMs": 0, "candidate": "happy", "blendshapes": { "jawOpen": 0.12, "mouthLowerDownLeft": 0.1, "mouthLowerDownRight": 0.1, "mouthPucker": 0.08 } },
-        { "atMs": 80, "candidate": "happy", "blendshapes": { "jawOpen": 0.68, "mouthLowerDownLeft": 0.42, "mouthLowerDownRight": 0.4, "mouthPucker": 0.34 } },
-        { "atMs": 160, "candidate": "sad", "blendshapes": { "jawOpen": 0.18, "mouthLowerDownLeft": 0.16, "mouthLowerDownRight": 0.14, "mouthPucker": 0.1 } },
-        { "atMs": 240, "candidate": "happy", "blendshapes": { "jawOpen": 0.72, "mouthLowerDownLeft": 0.45, "mouthLowerDownRight": 0.43, "mouthPucker": 0.38 } },
-        { "atMs": 320, "candidate": "sad", "blendshapes": { "jawOpen": 0.14, "mouthLowerDownLeft": 0.12, "mouthLowerDownRight": 0.13, "mouthPucker": 0.09 } },
-        { "atMs": 400, "candidate": "happy", "blendshapes": { "jawOpen": 0.66, "mouthLowerDownLeft": 0.4, "mouthLowerDownRight": 0.42, "mouthPucker": 0.32 } }
+        { "atMs": 0, "blendshapes": { "jawOpen": 0.12, "mouthLowerDownLeft": 0.1, "mouthLowerDownRight": 0.1, "mouthPucker": 0.08 } },
+        { "atMs": 80, "blendshapes": { "jawOpen": 0.68, "mouthLowerDownLeft": 0.42, "mouthLowerDownRight": 0.4, "mouthPucker": 0.34 } },
+        { "atMs": 160, "blendshapes": { "jawOpen": 0.18, "mouthLowerDownLeft": 0.16, "mouthLowerDownRight": 0.14, "mouthPucker": 0.1 } },
+        { "atMs": 240, "blendshapes": { "jawOpen": 0.72, "mouthLowerDownLeft": 0.45, "mouthLowerDownRight": 0.43, "mouthPucker": 0.38 } },
+        { "atMs": 320, "blendshapes": { "jawOpen": 0.14, "mouthLowerDownLeft": 0.12, "mouthLowerDownRight": 0.13, "mouthPucker": 0.09 } },
+        { "atMs": 400, "blendshapes": { "jawOpen": 0.66, "mouthLowerDownLeft": 0.4, "mouthLowerDownRight": 0.42, "mouthPucker": 0.32 } }
+      ]
+    },
+    {
+      "id": "speaking-happy-artifact",
+      "expected": "neutral",
+      "frames": [
+        { "atMs": 0, "blendshapes": { "jawOpen": 0.02, "mouthSmileLeft": 0.82, "mouthSmileRight": 0.8 } },
+        { "atMs": 80, "blendshapes": { "jawOpen": 0.3, "mouthSmileLeft": 0.8, "mouthSmileRight": 0.83 } },
+        { "atMs": 160, "blendshapes": { "jawOpen": 0.04, "mouthSmileLeft": 0.84, "mouthSmileRight": 0.81 } },
+        { "atMs": 240, "blendshapes": { "jawOpen": 0.28, "mouthSmileLeft": 0.81, "mouthSmileRight": 0.82 } },
+        { "atMs": 320, "blendshapes": { "jawOpen": 0.03, "mouthSmileLeft": 0.83, "mouthSmileRight": 0.8 } },
+        { "atMs": 400, "blendshapes": { "jawOpen": 0.3, "mouthSmileLeft": 0.82, "mouthSmileRight": 0.84 } }
+      ]
+    },
+    {
+      "id": "speaking-sad-artifact",
+      "expected": "neutral",
+      "frames": [
+        { "atMs": 0, "blendshapes": { "jawOpen": 0.1, "browInnerUp": 0.2, "mouthFrownLeft": 0.8, "mouthFrownRight": 0.78, "mouthLowerDownLeft": 0.58, "mouthLowerDownRight": 0.56 } },
+        { "atMs": 80, "blendshapes": { "jawOpen": 0.7, "browInnerUp": 0.22, "mouthFrownLeft": 0.78, "mouthFrownRight": 0.82, "mouthLowerDownLeft": 0.6, "mouthLowerDownRight": 0.58 } },
+        { "atMs": 160, "blendshapes": { "jawOpen": 0.14, "browInnerUp": 0.19, "mouthFrownLeft": 0.82, "mouthFrownRight": 0.8, "mouthLowerDownLeft": 0.57, "mouthLowerDownRight": 0.59 } },
+        { "atMs": 240, "blendshapes": { "jawOpen": 0.68, "browInnerUp": 0.21, "mouthFrownLeft": 0.8, "mouthFrownRight": 0.79, "mouthLowerDownLeft": 0.61, "mouthLowerDownRight": 0.57 } },
+        { "atMs": 320, "blendshapes": { "jawOpen": 0.12, "browInnerUp": 0.2, "mouthFrownLeft": 0.79, "mouthFrownRight": 0.81, "mouthLowerDownLeft": 0.58, "mouthLowerDownRight": 0.6 } },
+        { "atMs": 400, "blendshapes": { "jawOpen": 0.72, "browInnerUp": 0.22, "mouthFrownLeft": 0.81, "mouthFrownRight": 0.8, "mouthLowerDownLeft": 0.59, "mouthLowerDownRight": 0.58 } }
       ]
     },
     {

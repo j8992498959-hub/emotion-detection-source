@@ -767,19 +767,29 @@ function computeMouthOnlyActivation(history, now, windowMs = TEMPORAL_WINDOW_MS)
     shrug: frames.map((frame) => frame.mouthShrugLower || 0),
   };
   const mouthMotion = Math.max(...Object.values(mouthSeries).map(valueRange));
-  const corroboration = Math.max(
-    ...frames.map((frame) => Math.max(
-      avg(frame, "mouthSmileLeft", "mouthSmileRight"),
-      avg(frame, "cheekSquintLeft", "cheekSquintRight"),
-      avg(frame, "eyeWideLeft", "eyeWideRight"),
-      avg(frame, "browDownLeft", "browDownRight"),
-      frame.browInnerUp || 0,
-      avg(frame, "browOuterUpLeft", "browOuterUpRight"),
+  const corroboration = Math.max(...frames.map((frame) => {
+    const smile = avg(frame, "mouthSmileLeft", "mouthSmileRight");
+    const cheek = avg(frame, "cheekSquintLeft", "cheekSquintRight");
+    const sadMouth = Math.max(
+      avg(frame, "mouthFrownLeft", "mouthFrownRight"),
+      avg(frame, "mouthLowerDownLeft", "mouthLowerDownRight")
+    );
+    const angryMouth = Math.max(
+      avg(frame, "mouthPressLeft", "mouthPressRight"),
       avg(frame, "noseSneerLeft", "noseSneerRight")
-    ))
-  );
-  const motionScore = clamp01((mouthMotion - 0.18) / 0.35);
-  const activation = Math.round(clamp01(motionScore * (1 - clamp01(corroboration / 0.35))) * 1000) / 1000;
+    );
+    const happyEvidence = Math.min(smile, cheek);
+    const sadEvidence = Math.min(frame.browInnerUp || 0, sadMouth);
+    const angryEvidence = Math.min(avg(frame, "browDownLeft", "browDownRight"), angryMouth);
+    const surpriseEvidence = Math.max(
+      avg(frame, "eyeWideLeft", "eyeWideRight"),
+      avg(frame, "browOuterUpLeft", "browOuterUpRight")
+    );
+    const multiRegionEvidence = Math.max(happyEvidence, sadEvidence, angryEvidence, surpriseEvidence);
+    return clamp01((multiRegionEvidence - 0.2) / 0.3);
+  }));
+  const motionScore = clamp01((mouthMotion - 0.1) / 0.3);
+  const activation = Math.round(clamp01(motionScore * (1 - corroboration)) * 1000) / 1000;
   return { active: activation >= 0.5, activation, mouthMotion, corroboration };
 }
 
@@ -1265,6 +1275,7 @@ const state = {
   blendshapeHistory: [], // 最近 400ms、帶 timestamp 的 blendshape
   mouthOnlyActivation: 0,
   mouthOnlyActive: false,
+  lastScoreSmoothingAt: null,
   lastStableDisplayDecision: null, // 低信心幀維持上一個穩定顯示結果
   lastUiUpdateAt: -Infinity, // UI 最多每秒更新 4 次，推論迴圈仍即時執行
   lastDetectionDiag: null, // v16-6-12 每幀診斷（finalConfidence / margin / flags…，匯出診斷 JSON 用）
@@ -2471,7 +2482,7 @@ async function detectEmotion(now = performance.now()) {
   );
   const frameTrust = quality.trust;
   const rawScores = normalizeRawScores(expressions);
-  const smoothedRawScores = smoothRawScores(rawScores, frameTrust);
+  const smoothedRawScores = smoothRawScores(rawScores, frameTrust, now);
   const rawPercentages = toRoundedPercentages(smoothedRawScores, RAW_EMOTIONS);
   const calibration = calibrateEmotion(smoothedRawScores, rawPercentages, quality);
   const mouthGuard = applyMouthOnlyGuard(calibration.decision, mouthOnly, state.currentDecision);
@@ -3114,10 +3125,18 @@ function normalizeRawScores(expressions) {
   return Object.fromEntries(RAW_EMOTIONS.map((item) => [item.key, picked[item.key] / total]));
 }
 
-function smoothRawScores(scores, detectionScore = 1) {
+function smoothRawScores(scores, detectionScore = 1, now = null) {
   // 偵測信心低（側臉 / 小臉 / 晃動）時更倚重歷史，降低跳動、提高穩定度。
-  // 信心高時較快反映當下表情。
-  const trustNew = detectionScore >= 0.7 ? 0.45 : detectionScore >= 0.5 ? 0.35 : 0.25;
+  // 信心高時較快反映當下表情；以 100ms 為基準把 alpha 換算成實際 elapsed time，避免 FPS 改變時間常數。
+  const baseTrustNew = detectionScore >= 0.7 ? 0.45 : detectionScore >= 0.5 ? 0.35 : 0.25;
+  const atMs = Number(now);
+  const hasTimestamp = now != null && Number.isFinite(atMs);
+  const elapsedMs = hasTimestamp && Number.isFinite(state.lastScoreSmoothingAt)
+    ? Math.max(0, atMs - state.lastScoreSmoothingAt)
+    : 100;
+  const trustNew = hasTimestamp
+    ? 1 - Math.pow(1 - baseTrustNew, Math.max(0.01, elapsedMs / 100))
+    : baseTrustNew;
   const trustOld = 1 - trustNew;
   const next = {};
   for (const item of RAW_EMOTIONS) {
@@ -3132,6 +3151,7 @@ function smoothRawScores(scores, detectionScore = 1) {
       RAW_EMOTIONS.map((item) => [item.key, next[item.key] / total])
     );
   }
+  if (hasTimestamp) state.lastScoreSmoothingAt = atMs;
 
   return state.smoothedRawScores;
 }
@@ -3434,6 +3454,7 @@ function resetDetectionState() {
   state.smoothedRawScores = zeroRawScores();
   state.primaryPercentages = zeroPrimaryScores();
   state.currentDecision = null;
+  state.lastScoreSmoothingAt = null;
   state.emotionStabilizer = createEmotionStabilityState();
   state.pendingDecisionKey = "";
   state.pendingDecisionCount = 0;
@@ -4395,6 +4416,14 @@ function createSessionDiagnostics(now = Date.now()) {
     inferenceLatenciesMs: [],
     lateInferenceFrameCount: 0,
     droppedInferenceOpportunityCount: 0,
+    lastEventStateByType: {},
+    transitionEventCount: 0,
+    emotionState: "",
+    emotionSwitchCount: 0,
+    faceLostCount: 0,
+    reacquireCount: 0,
+    lastFaceLostAtMs: null,
+    reacquireLatenciesMs: [],
   };
 }
 
@@ -4403,22 +4432,39 @@ function recordSessionEvent(session, event = {}) {
     ...session,
     events: Array.isArray(session?.events) ? session.events.map((entry) => ({ ...entry })) : [],
     qualityIssueCounts: { ...(session?.qualityIssueCounts || {}) },
-    inferenceLatenciesMs: [...(session?.inferenceLatenciesMs || [])],
+    // Inference timings can grow for the full session. Events never modify them,
+    // so retain the array instead of copying the complete history per event.
+    inferenceLatenciesMs: Array.isArray(session?.inferenceLatenciesMs) ? session.inferenceLatenciesMs : [],
+    lastEventStateByType: { ...(session?.lastEventStateByType || {}) },
+    reacquireLatenciesMs: [...(session?.reacquireLatenciesMs || [])],
   };
   const type = String(event.type || "").slice(0, 40);
   const eventState = String(event.state || "").slice(0, 80);
   if (!type) return next;
-  const lastOfType = [...next.events].reverse().find((entry) => entry.type === type);
-  if (lastOfType?.state === eventState) return next;
+  if (next.lastEventStateByType[type] === eventState) return next;
   const safe = { type, state: eventState, atMs: Math.max(0, Number(event.now || 0) - Number(next.startedAt || 0)) };
   for (const [key, value] of Object.entries(event.details || {})) {
     if (typeof value === "string") safe[key] = value.slice(0, 120);
     else if (typeof value === "number" && Number.isFinite(value)) safe[key] = value;
     else if (typeof value === "boolean") safe[key] = value;
   }
-  if (type === "face" && eventState === "reacquired") {
-    const previousLost = [...next.events].reverse().find((entry) => entry.type === "face" && entry.state === "lost");
-    if (previousLost) safe.reacquireLatencyMs = Math.max(0, safe.atMs - Number(previousLost.atMs || 0));
+  next.lastEventStateByType[type] = eventState;
+  next.transitionEventCount = Number(next.transitionEventCount || 0) + 1;
+  if (type === "emotion") {
+    if (next.emotionState && next.emotionState !== eventState) {
+      next.emotionSwitchCount = Number(next.emotionSwitchCount || 0) + 1;
+    }
+    next.emotionState = eventState;
+  } else if (type === "face" && eventState === "lost") {
+    next.faceLostCount = Number(next.faceLostCount || 0) + 1;
+    next.lastFaceLostAtMs = safe.atMs;
+  } else if (type === "face" && eventState === "reacquired") {
+    next.reacquireCount = Number(next.reacquireCount || 0) + 1;
+    if (next.lastFaceLostAtMs != null && Number.isFinite(Number(next.lastFaceLostAtMs))) {
+      safe.reacquireLatencyMs = Math.max(0, safe.atMs - Number(next.lastFaceLostAtMs));
+      next.reacquireLatenciesMs.push(safe.reacquireLatencyMs);
+      next.lastFaceLostAtMs = null;
+    }
   }
   next.events.push(safe);
   while (next.events.length > 200) next.events.shift();
@@ -4430,13 +4476,16 @@ function recordSessionInference(session, timing = {}) {
     ...session,
     events: Array.isArray(session?.events) ? session.events.map((entry) => ({ ...entry })) : [],
     qualityIssueCounts: { ...(session?.qualityIssueCounts || {}) },
-    inferenceLatenciesMs: [...(session?.inferenceLatenciesMs || [])],
+    // Keep the complete numeric timing series for an exact session P95 without
+    // repeatedly copying an ever-growing array on every inference.
+    inferenceLatenciesMs: Array.isArray(session?.inferenceLatenciesMs) ? session.inferenceLatenciesMs : [],
+    lastEventStateByType: { ...(session?.lastEventStateByType || {}) },
+    reacquireLatenciesMs: [...(session?.reacquireLatenciesMs || [])],
   };
   const inferenceMs = Number(timing.inferenceMs);
   const cadenceMs = Number(timing.cadenceMs);
   if (!(Number.isFinite(inferenceMs) && inferenceMs >= 0)) return next;
   next.inferenceLatenciesMs.push(inferenceMs);
-  while (next.inferenceLatenciesMs.length > 1000) next.inferenceLatenciesMs.shift();
   if (Number.isFinite(cadenceMs) && cadenceMs > 0 && inferenceMs > cadenceMs) {
     next.lateInferenceFrameCount = Number(next.lateInferenceFrameCount || 0) + 1;
     next.droppedInferenceOpportunityCount =
@@ -4468,18 +4517,20 @@ function buildSessionSummary(session, now = Date.now()) {
   const count = (type, state) => events.filter((event) => event.type === type && event.state === state).length;
   const round = (value) => Math.round(value * 1000) / 1000;
   const inferenceLatencies = (session?.inferenceLatenciesMs || []).map(Number).filter(Number.isFinite);
-  const reacquireLatencies = events
-    .filter((event) => event.type === "face" && event.state === "reacquired" && Number.isFinite(Number(event.reacquireLatencyMs)))
-    .map((event) => Number(event.reacquireLatencyMs));
+  const reacquireLatencies = Array.isArray(session?.reacquireLatenciesMs)
+    ? session.reacquireLatenciesMs.map(Number).filter(Number.isFinite)
+    : events
+      .filter((event) => event.type === "face" && event.state === "reacquired" && Number.isFinite(Number(event.reacquireLatencyMs)))
+      .map((event) => Number(event.reacquireLatencyMs));
   const emotionStates = events.filter((event) => event.type === "emotion");
   return {
     durationMs: Math.max(0, Number(now || 0) - Number(session?.startedAt || 0)),
     frameCount: Number(session?.frameCount || 0),
     averageFaceQuality: session?.qualitySamples ? round(Number(session.qualitySum || 0) / session.qualitySamples) : null,
     averageConfidence: session?.confidenceSamples ? round(Number(session.confidenceSum || 0) / session.confidenceSamples) : null,
-    faceLostCount: count("face", "lost"),
-    reacquireCount: count("face", "reacquired"),
-    emotionSwitchCount: Math.max(0, emotionStates.length - 1),
+    faceLostCount: Number.isFinite(Number(session?.faceLostCount)) ? Number(session.faceLostCount) : count("face", "lost"),
+    reacquireCount: Number.isFinite(Number(session?.reacquireCount)) ? Number(session.reacquireCount) : count("face", "reacquired"),
+    emotionSwitchCount: Number.isFinite(Number(session?.emotionSwitchCount)) ? Number(session.emotionSwitchCount) : Math.max(0, emotionStates.length - 1),
     inferenceMeanMs: inferenceLatencies.length ? round(inferenceLatencies.reduce((sum, value) => sum + value, 0) / inferenceLatencies.length) : null,
     inferenceP95Ms: inferenceLatencies.length ? round(computePercentile(inferenceLatencies, 95)) : null,
     lateInferenceFrameCount: Number(session?.lateInferenceFrameCount || 0),
@@ -4488,7 +4539,7 @@ function buildSessionSummary(session, now = Date.now()) {
     reacquireLatencyMeanMs: reacquireLatencies.length ? round(reacquireLatencies.reduce((sum, value) => sum + value, 0) / reacquireLatencies.length) : null,
     reacquireLatencyP95Ms: reacquireLatencies.length ? round(computePercentile(reacquireLatencies, 95)) : null,
     qualityIssueCounts: { ...(session?.qualityIssueCounts || {}) },
-    eventCount: events.length,
+    eventCount: Number.isFinite(Number(session?.transitionEventCount)) ? Number(session.transitionEventCount) : events.length,
   };
 }
 
@@ -5021,6 +5072,7 @@ window.__emotionAppTestHooks = {
   buildTransitionCsv,
   canWriteEmotionRecords,
   normalizeRawScores,
+  smoothRawScores,
   calibrateEmotion,
   getConfidenceLevel,
   applyStableDecision,

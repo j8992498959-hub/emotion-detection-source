@@ -65,7 +65,7 @@ const check = (name, condition) => { if (condition) passed++; else failures.push
 const scenario = (id) => fixture.scenarios.find((entry) => entry.id === id);
 const candidate = (key, confidence = 82) => ({ key, label: key, confidence, confidenceLevel: "高", isUncertain: false, auxiliary: "無", rawTop: { key } });
 
-const requiredIds = ["neutral", "happy-smile", "angry", "sad", "speaking", "surprised", "side-left", "side-right", "low-light", "backlight", "blur", "mouth-occlusion", "eye-occlusion", "face-lost-reacquire"];
+const requiredIds = ["neutral", "happy-smile", "angry", "sad", "speaking", "speaking-happy-artifact", "speaking-sad-artifact", "surprised", "side-left", "side-right", "low-light", "backlight", "blur", "mouth-occlusion", "eye-occlusion", "face-lost-reacquire"];
 check("統一 fixture 覆蓋所有指定情境", requiredIds.every((id) => scenario(id)));
 const forbiddenPayloadKeys = new Set(["image", "images", "audio", "video", "pixels", "canvas", "blob", "base64", "landmarks", "coordinates", "x", "y", "z"]);
 const containsForbiddenPayloadKey = (value) => {
@@ -89,6 +89,61 @@ function firstStableAt(fps) {
 const stableTimes = [5, 10, 30].map(firstStableAt);
 check("5/10/30 FPS 首次穩定時間都落在 300-500ms", stableTimes.every((value) => value >= 300 && value <= 500));
 check("5/10/30 FPS 反應時間差不超過 100ms", Math.max(...stableTimes) - Math.min(...stableTimes) <= 100);
+
+function createPipelineContext() {
+  return { blendshapeHistory: [], emotionHistory: [], stabilizer: h.createEmotionStabilityState?.() };
+}
+
+function resetClassifierState() {
+  h.resetDetectionStateForTest?.();
+  h.setBaselineForTest?.(null);
+  h.setBlendshapeBaselineForTest?.(null);
+}
+
+function advanceActualPipeline(context, blendshapes, now, useMouthGuard = true) {
+  if (!h.smoothRawScores) return null;
+  h.pushBlendshapeHistory(context.blendshapeHistory, blendshapes, now, fixture.windowMs);
+  const smoothedBlendshapes = h.medianFilterBlendshapes(context.blendshapeHistory, now, fixture.windowMs);
+  const expressions = h.blendshapesToExpressions(smoothedBlendshapes);
+  const rawScores = h.normalizeRawScores(expressions);
+  const smoothedRawScores = h.smoothRawScores(rawScores, 1, now);
+  const rawPercentages = h.toRoundedPercentages(smoothedRawScores, h.RAW_EMOTIONS);
+  const calibration = h.calibrateEmotion(smoothedRawScores, rawPercentages, { trust: 1, multipleFaces: false, isSideFace: false });
+  const mouthOnly = h.computeMouthOnlyActivation(context.blendshapeHistory, now, fixture.windowMs);
+  const guard = useMouthGuard
+    ? h.applyMouthOnlyGuard(calibration.decision, mouthOnly, context.stabilizer.currentDecision)
+    : { blocked: false, decision: calibration.decision };
+  if (guard.blocked) h.pruneTemporalHistory(context.emotionHistory, now, fixture.windowMs);
+  else h.pushEmotionHistory(context.emotionHistory, calibration.primaryScores, now, fixture.windowMs);
+  const primaryScores = h.medianFilterScores(context.emotionHistory, now, fixture.windowMs) || calibration.primaryScores;
+  const scorePercentages = Object.fromEntries(Object.entries(primaryScores).map(([key, value]) => [key, Math.round(Math.max(0, Math.min(1, value || 0)) * 100)]));
+  const result = h.advanceEmotionStability(context.stabilizer, {
+    candidate: guard.decision,
+    scores: scorePercentages,
+    now,
+    allowUpdate: !guard.blocked,
+  });
+  context.stabilizer = result.stabilizer;
+  return { calibration, mouthOnly, guard, result };
+}
+
+function actualPipelineSwitchLatency(fps) {
+  resetClassifierState();
+  const context = createPipelineContext();
+  const interval = 1000 / fps;
+  const neutral = scenario("neutral").frames[0].blendshapes;
+  const happy = scenario("happy-smile").frames[0].blendshapes;
+  const onset = 2000;
+  for (let now = 0; now < onset - 0.001; now += interval) advanceActualPipeline(context, neutral, now);
+  for (let now = onset; now <= onset + 1200 + 0.001; now += interval) {
+    const step = advanceActualPipeline(context, happy, now);
+    if (step?.result?.decision?.key === "happy") return now - onset;
+  }
+  return null;
+}
+const actualPipelineTimes = [5, 10, 30].map(actualPipelineSwitchLatency);
+check("實際 blendshape→EMA→calibration→timestamp pipeline 在 5/10/30 FPS 皆可切換", actualPipelineTimes.every(Number.isFinite));
+check("實際完整 pipeline 的 5/10/30 FPS 切換差不超過 100ms", Math.max(...actualPipelineTimes) - Math.min(...actualPipelineTimes) <= 100);
 
 let emotionHistory = [];
 h.pushEmotionHistory?.(emotionHistory, { happy: 0.1, sad: 0.8 }, 0, 400);
@@ -153,6 +208,18 @@ check("真正 Sad 多證據與 Surprised/樂規則仍可通過 guard", realSad?.
 const mouthDiag = h.buildDiagnosticsReport?.({ detection: { mouthOnlyActivation: activations.speaking?.activation, mouthOnlyActive: true } });
 check("Diagnostics detection 保存 mouth-only 文字/數字狀態", mouthDiag?.detection?.mouthOnlyActive === true && Number.isFinite(mouthDiag?.detection?.mouthOnlyActivation));
 
+function speakingScenarioMisclassified(id, useMouthGuard) {
+  resetClassifierState();
+  const context = createPipelineContext();
+  for (const frame of scenario(id).frames) advanceActualPipeline(context, frame.blendshapes, frame.atMs, useMouthGuard);
+  return ["happy", "sad"].includes(context.stabilizer.currentDecision?.key) ? 1 : 0;
+}
+const speakingArtifactIds = ["speaking-happy-artifact", "speaking-sad-artifact"];
+const actualSpeakingBefore = speakingArtifactIds.reduce((sum, id) => sum + speakingScenarioMisclassified(id, false), 0);
+const actualSpeakingAfter = speakingArtifactIds.reduce((sum, id) => sum + speakingScenarioMisclassified(id, true), 0);
+check("說話 artifact 會經實際分類路徑重現 Happy/Sad 誤判", actualSpeakingBefore === speakingArtifactIds.length);
+check("mouth-only guard 在實際完整分類路徑阻擋說話誤判", actualSpeakingAfter === 0);
+
 let session = h.createSessionDiagnostics?.(0);
 for (const inferenceMs of [20, 25, 55, 120]) session = h.accumulateSessionFrame?.(session, { inferenceMs, cadenceMs: 50 });
 session = h.recordSessionEvent?.(session, { type: "emotion", state: "happy", now: 10 });
@@ -166,6 +233,16 @@ check("late inference 依 cadence 定義計數", summary?.lateInferenceFrameCoun
 check("dropped 只計 App 未執行的額外 inference opportunities", summary?.droppedInferenceOpportunityCount === 1);
 check("首次穩定情緒不算 switch", summary?.emotionSwitchCount === 2);
 check("Re-acquire latency 提供 last/mean/P95", summary?.reacquireLatencyLastMs === 450 && summary?.reacquireLatencyMeanMs === 450 && summary?.reacquireLatencyP95Ms === 450);
+
+let longSession = h.createSessionDiagnostics?.(0);
+for (let index = 0; index < 1000; index += 1) longSession = h.recordSessionInference?.(longSession, { inferenceMs: 1000, cadenceMs: 50 });
+for (let index = 0; index < 1000; index += 1) longSession = h.recordSessionInference?.(longSession, { inferenceMs: 0, cadenceMs: 50 });
+longSession = h.recordSessionEvent?.(longSession, { type: "face", state: "lost", now: 10 });
+longSession = h.recordSessionEvent?.(longSession, { type: "face", state: "reacquired", now: 110 });
+for (let index = 0; index <= 250; index += 1) longSession = h.recordSessionEvent?.(longSession, { type: "emotion", state: index % 2 ? "happy" : "angry", now: 200 + index });
+const longSummary = h.buildSessionSummary?.(longSession, 3000);
+check("長 session inference mean/P95 使用完整 session 而非尾端 1000 筆", longSummary?.inferenceMeanMs === 500 && longSummary?.inferenceP95Ms === 1000);
+check("transition log 截斷不影響完整 session switch/lost/reacquire 統計", longSession.events.length === 200 && longSummary?.emotionSwitchCount === 250 && longSummary?.faceLostCount === 1 && longSummary?.reacquireCount === 1 && longSummary?.reacquireLatencyLastMs === 100);
 
 const transitionCsv = h.buildTransitionCsv?.(session.events);
 const transitionLines = String(transitionCsv || "").split(/\r?\n/);
@@ -208,24 +285,59 @@ for (const frame of fixture.metricTimeline) {
   }
 }
 const metricSummary = h.buildSessionSummary(metricSession, 2500);
-const speechFrames = scenario("speaking").frames;
-const speechActivation = h.computeMouthOnlyActivation(buildBlendHistory("speaking"), 400, fixture.windowMs);
-const afterSpeechFalsePositives = speechFrames.filter((frame) => !h.applyMouthOnlyGuard(candidate(frame.candidate), speechActivation, null).blocked).length;
+function advanceLegacyStability(state, key, confidence, now) {
+  const next = { ...state, history: [...state.history] };
+  next.history.push({ key, confidence });
+  while (next.history.length > 7) next.history.shift();
+  const votes = next.history.filter((entry) => entry.key === key).length;
+  if (key !== next.pendingKey) { next.pendingKey = key; next.pendingSince = now; }
+  if (!next.currentKey && votes >= 5 && now - next.pendingSince >= 300 && confidence >= 55) next.currentKey = key;
+  return next;
+}
+function legacyFirstStableAt(fps) {
+  let state = { history: [], pendingKey: "", pendingSince: 0, currentKey: "" };
+  const interval = 1000 / fps;
+  for (let now = 0; now <= 1200 + 0.001; now += interval) {
+    state = advanceLegacyStability(state, "happy", 85, now);
+    if (state.currentKey === "happy") return now;
+  }
+  return null;
+}
+function runLegacyMetricTimeline() {
+  let state = { history: [], pendingKey: "", pendingSince: 0, currentKey: "" };
+  const emotionEvents = [];
+  let firstStable = null;
+  for (const frame of fixture.metricTimeline) {
+    if (frame.event === "face-lost") {
+      state = { history: [], pendingKey: "", pendingSince: 0, currentKey: "" };
+    } else if (frame.candidate) {
+      const previous = state.currentKey;
+      state = advanceLegacyStability(state, frame.candidate, frame.confidence, frame.atMs);
+      if (state.currentKey && state.currentKey !== previous) {
+        emotionEvents.push(state.currentKey);
+        if (firstStable == null) firstStable = frame.atMs;
+      }
+    }
+  }
+  return { emotionSwitchCount: emotionEvents.length, firstStableTimeMs: firstStable };
+}
+const legacyMetrics = runLegacyMetricTimeline();
+const legacyReactionTimes = [5, 10, 30].map(legacyFirstStableAt);
 const syntheticMetrics = {
   source: "synthetic timestamp/blendshape/quality fixture",
   before: {
-    reactionTimeMsByFps: { 5: 800, 10: 400, 30: 133.333 },
-    emotionSwitchCount: 2,
-    firstStableTimeMs: 400,
+    reactionTimeMsByFps: { 5: legacyReactionTimes[0], 10: legacyReactionTimes[1], 30: Math.round(legacyReactionTimes[2] * 1000) / 1000 },
+    emotionSwitchCount: legacyMetrics.emotionSwitchCount,
+    firstStableTimeMs: legacyMetrics.firstStableTimeMs,
     reacquireTimeMs: null,
     inferenceMeanMs: null,
     inferenceP95Ms: null,
     droppedInferenceOpportunityCount: null,
     lateInferenceFrameCount: null,
-    misclassificationCount: speechFrames.length,
+    misclassificationCount: actualSpeakingBefore,
   },
   after: {
-    reactionTimeMsByFps: { 5: stableTimes[0], 10: stableTimes[1], 30: Math.round(stableTimes[2] * 1000) / 1000 },
+    reactionTimeMsByFps: { 5: actualPipelineTimes[0], 10: actualPipelineTimes[1], 30: Math.round(actualPipelineTimes[2] * 1000) / 1000 },
     emotionSwitchCount: metricSummary.emotionSwitchCount,
     firstStableTimeMs,
     reacquireTimeMs: metricSummary.reacquireLatencyLastMs,
@@ -233,7 +345,7 @@ const syntheticMetrics = {
     inferenceP95Ms: metricSummary.inferenceP95Ms,
     droppedInferenceOpportunityCount: metricSummary.droppedInferenceOpportunityCount,
     lateInferenceFrameCount: metricSummary.lateInferenceFrameCount,
-    misclassificationCount: afterSpeechFalsePositives,
+    misclassificationCount: actualSpeakingAfter,
   },
 };
 check("同一 fixture 可輸出完整 before/after synthetic 指標", syntheticMetrics.after.firstStableTimeMs === 400 && syntheticMetrics.after.reacquireTimeMs === 600 && syntheticMetrics.after.misclassificationCount === 0);

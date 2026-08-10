@@ -10,7 +10,7 @@
 
 採用 400ms rolling window，blendshape history、emotion history 與 voting history 的每筆資料都保存單調 timestamp。新增樣本前先移除過期項目；品質 gate 阻擋時只清除過期項目、不新增樣本。Face Lost、停止、切換相機與 Re-acquire transition 均清空三種歷史。
 
-投票不直接計算幀數。400ms 窗口分成 5 個 80ms 等距證據槽，每個槽採該時間點之前最近的有效候選；因此 5 FPS、10 FPS、30 FPS 都以同一時間跨度形成 5 票，單幀 spike 不會因高 FPS 或低 FPS 任意放大。保留 55/42 hysteresis、300ms dwell 與 1200ms minimum switch hold。Median 同樣以時間槽重取樣，避免高 FPS 樣本數量主導中位數。
+投票不直接計算幀數。400ms 窗口分成 5 個 80ms 等距證據槽，每個槽採該時間點之前最近的有效候選；因此 5 FPS、10 FPS、30 FPS 都以同一時間跨度形成 5 票，單幀 spike 不會因高 FPS 或低 FPS 任意放大。前置 raw-score EMA 依實際 elapsed time 換算 alpha，避免固定每幀 alpha 重新引入 FPS 依賴。保留 55/42 hysteresis、300ms dwell 與 1200ms minimum switch hold。Median 同樣以時間槽重取樣，避免高 FPS 樣本數量主導中位數。
 
 未採用方案：
 
@@ -23,7 +23,7 @@
 
 最小守門只攔截「新候選為 Happy 或 Sad」的 mouth-only 情境，將該幀視為不確定而不送入切換投票。真正微笑有 smile/cheek 佐證、真正 Sad 有 brow 證據、Angry 有 brow/nose 證據，Surprised/樂規則仍沿用既有流程。此設計不重調全部情緒權重。
 
-Diagnostics 保存 activation 數字與 active/inactive 文字 transition；不保存 blendshape 原始序列或 landmark。
+Diagnostics 保存 activation 數字與 active/inactive 文字 transition；不保存 blendshape 原始序列或 landmark。說話 Happy/Sad artifact 必須走與正式程式相同的 blendshape→EMA→calibration→guard→stabilizer 測試路徑，不得用硬塞 candidate 代替。
 
 ## Session diagnostics 定義
 
@@ -32,6 +32,8 @@ Diagnostics 保存 activation 數字與 active/inactive 文字 transition；不�
 - dropped inference opportunity：該 inference 期間跨過的額外 cadence 槽數，公式為 `max(0, floor(inferenceMs / cadenceMs) - 1)`。這是 App 排程未能執行的推論機會，不宣稱為瀏覽器或相機硬體掉幀。
 - emotion switch count：第一次取得穩定情緒是 initialization，不計為 switch；其後 stable emotion state 改變才計數。
 - Re-acquire latency：從 `face/lost` transition 到下一個 `face/reacquired` transition 的毫秒差，匯出 last/mean/P95。
+
+Inference latency、emotion switch、Face Lost/Re-acquire 與 Re-acquire latency 由完整 session 累積；最近 200 筆 transition log 的顯示上限不得截斷 summary 統計。
 
 既有 transition log 與 session summary 保留。另提供 event-based transition CSV，只輸出狀態變化事件及文字/時間/數字欄位；既有 validation CSV 與 test-log CSV header、順序及行為完全不變。
 
