@@ -65,7 +65,7 @@ const check = (name, condition) => { if (condition) passed++; else failures.push
 const scenario = (id) => fixture.scenarios.find((entry) => entry.id === id);
 const candidate = (key, confidence = 82) => ({ key, label: key, confidence, confidenceLevel: "高", isUncertain: false, auxiliary: "無", rawTop: { key } });
 
-const requiredIds = ["neutral", "happy-smile", "angry", "sad", "speaking", "speaking-happy-artifact", "speaking-sad-artifact", "surprised", "side-left", "side-right", "low-light", "backlight", "blur", "mouth-occlusion", "eye-occlusion", "face-lost-reacquire"];
+const requiredIds = ["neutral", "happy-smile", "happy-smile-speaking", "angry", "sad", "speaking", "speaking-happy-artifact", "speaking-sad-artifact", "surprised", "side-left", "side-right", "low-light", "backlight", "blur", "mouth-occlusion", "eye-occlusion", "face-lost-reacquire"];
 check("統一 fixture 覆蓋所有指定情境", requiredIds.every((id) => scenario(id)));
 const forbiddenPayloadKeys = new Set(["image", "images", "audio", "video", "pixels", "canvas", "blob", "base64", "landmarks", "coordinates", "x", "y", "z"]);
 const containsForbiddenPayloadKey = (value) => {
@@ -188,22 +188,27 @@ check("Face Lost/停止/切鏡/Re-acquire 共用清空 helper", temporalContaine
 
 function buildBlendHistory(id) {
   const history = [];
-  for (const frame of scenario(id).frames) h.pushBlendshapeHistory?.(history, frame.blendshapes, frame.atMs, fixture.windowMs);
+  for (const frame of scenario(id)?.frames || []) h.pushBlendshapeHistory?.(history, frame.blendshapes, frame.atMs, fixture.windowMs);
   return history;
 }
 const activations = Object.fromEntries(["speaking", "happy-smile", "angry", "sad", "surprised"].map((id) => [id, h.computeMouthOnlyActivation?.(buildBlendHistory(id), 400, fixture.windowMs)]));
+const smileSpeakingHistory = buildBlendHistory("happy-smile-speaking");
+const smileSpeakingActivation = h.computeMouthOnlyActivation?.(smileSpeakingHistory, 800, fixture.windowMs);
 check("持續 jaw/mouth 變化且無其他佐證會啟用 mouth-only", activations.speaking?.active === true && activations.speaking.activation >= 0.5);
 check("真正微笑有 smile/cheek 佐證不屬於 mouth-only", activations["happy-smile"]?.active === false);
+check("真正微笑＋說話仍有跨區域佐證、不屬於 mouth-only", smileSpeakingHistory.length === 5 && smileSpeakingActivation?.active === false && smileSpeakingActivation?.corroboration === 1);
 check("Angry 與 Sad 多證據不屬於 mouth-only", activations.angry?.active === false && activations.sad?.active === false);
 check("Surprised 的 eye/brow 佐證可通過", activations.surprised?.active === false);
 const speechHappy = h.applyMouthOnlyGuard?.(candidate("happy", 88), activations.speaking, null);
 const speechSad = h.applyMouthOnlyGuard?.(candidate("sad", 88), activations.speaking, null);
 const realHappy = h.applyMouthOnlyGuard?.(candidate("happy", 88), activations["happy-smile"], null);
+const realHappySpeaking = h.applyMouthOnlyGuard?.(candidate("happy", 88), smileSpeakingActivation, null);
 const realSad = h.applyMouthOnlyGuard?.(candidate("sad", 88), activations.sad, null);
 const realSurprised = h.applyMouthOnlyGuard?.(candidate("surprised", 88), activations.surprised, null);
 const realFun = h.applyMouthOnlyGuard?.(candidate("fun", 88), activations.surprised, null);
 check("mouth-only 不得快速形成 Happy/Sad 新切換", speechHappy?.blocked === true && speechSad?.blocked === true && speechHappy?.decision?.isUncertain === true);
 check("真正微笑仍可通過 guard", realHappy?.blocked === false && realHappy?.decision?.key === "happy");
+check("真正微笑＋說話仍可通過 guard", realHappySpeaking?.blocked === false && realHappySpeaking?.decision?.key === "happy");
 check("真正 Sad 多證據與 Surprised/樂規則仍可通過 guard", realSad?.blocked === false && realSad?.decision?.key === "sad" && realSurprised?.blocked === false && realFun?.blocked === false);
 const mouthDiag = h.buildDiagnosticsReport?.({ detection: { mouthOnlyActivation: activations.speaking?.activation, mouthOnlyActive: true } });
 check("Diagnostics detection 保存 mouth-only 文字/數字狀態", mouthDiag?.detection?.mouthOnlyActive === true && Number.isFinite(mouthDiag?.detection?.mouthOnlyActivation));
@@ -219,6 +224,42 @@ const actualSpeakingBefore = speakingArtifactIds.reduce((sum, id) => sum + speak
 const actualSpeakingAfter = speakingArtifactIds.reduce((sum, id) => sum + speakingScenarioMisclassified(id, true), 0);
 check("說話 artifact 會經實際分類路徑重現 Happy/Sad 誤判", actualSpeakingBefore === speakingArtifactIds.length);
 check("mouth-only guard 在實際完整分類路徑阻擋說話誤判", actualSpeakingAfter === 0);
+
+function runSeededExpectedNeutral(id, useMouthGuard) {
+  resetClassifierState();
+  const context = createPipelineContext();
+  const neutral = scenario("neutral").frames[0].blendshapes;
+  for (const now of [0, 100, 200, 300, 400]) advanceActualPipeline(context, neutral, now, useMouthGuard);
+  const reliableNeutralEstablished = context.stabilizer.currentDecision?.key === "neutral";
+  for (const frame of scenario(id)?.frames || []) advanceActualPipeline(context, frame.blendshapes, 2000 + frame.atMs, useMouthGuard);
+  return { reliableNeutralEstablished, finalKey: context.stabilizer.currentDecision?.key || "uncertain" };
+}
+
+function runScenarioFinalDecision(id, useMouthGuard) {
+  resetClassifierState();
+  const context = createPipelineContext();
+  let guardBlocked = false;
+  for (const frame of scenario(id)?.frames || []) {
+    const step = advanceActualPipeline(context, frame.blendshapes, frame.atMs, useMouthGuard);
+    guardBlocked ||= Boolean(step?.guard?.blocked);
+  }
+  return { finalKey: context.stabilizer.currentDecision?.key || "uncertain", guardBlocked };
+}
+
+const expectedNeutralIds = ["neutral", "speaking", "speaking-happy-artifact", "speaking-sad-artifact"];
+const neutralBeforeOutcomes = expectedNeutralIds.map((id) => runSeededExpectedNeutral(id, false));
+const neutralAfterOutcomes = expectedNeutralIds.map((id) => runSeededExpectedNeutral(id, true));
+const neutralAccuracyBefore = 100 * neutralBeforeOutcomes.filter((outcome) => outcome.finalKey === "neutral").length / expectedNeutralIds.length;
+const neutralAccuracyAfter = 100 * neutralAfterOutcomes.filter((outcome) => outcome.finalKey === "neutral").length / expectedNeutralIds.length;
+const happyFalsePositiveBefore = runSeededExpectedNeutral("speaking-happy-artifact", false).finalKey === "happy" ? 1 : 0;
+const happyFalsePositiveAfter = runSeededExpectedNeutral("speaking-happy-artifact", true).finalKey === "happy" ? 1 : 0;
+const sadFalsePositiveBefore = runSeededExpectedNeutral("speaking-sad-artifact", false).finalKey === "sad" ? 1 : 0;
+const sadFalsePositiveAfter = runSeededExpectedNeutral("speaking-sad-artifact", true).finalKey === "sad" ? 1 : 0;
+check("A/B 說話測試先建立可靠 Neutral，再比較 guard 前後", [...neutralBeforeOutcomes, ...neutralAfterOutcomes].every((outcome) => outcome.reliableNeutralEstablished));
+check("guard 分別消除 Happy 與 Sad 說話 false positive", happyFalsePositiveBefore === 1 && happyFalsePositiveAfter === 0 && sadFalsePositiveBefore === 1 && sadFalsePositiveAfter === 0);
+check("guard 提升 expected-Neutral 情境準確率", neutralAccuracyAfter > neutralAccuracyBefore);
+const smileSpeakingFinalDecision = runScenarioFinalDecision("happy-smile-speaking", true);
+check("真正微笑＋說話在完整管線不被 guard 阻擋且不強制 Neutral", smileSpeakingFinalDecision.guardBlocked === false && ["happy", "uncertain"].includes(smileSpeakingFinalDecision.finalKey));
 
 let session = h.createSessionDiagnostics?.(0);
 for (const inferenceMs of [20, 25, 55, 120]) session = h.accumulateSessionFrame?.(session, { inferenceMs, cadenceMs: 50 });
@@ -323,6 +364,7 @@ function runLegacyMetricTimeline() {
 }
 const legacyMetrics = runLegacyMetricTimeline();
 const legacyReactionTimes = [5, 10, 30].map(legacyFirstStableAt);
+const average = (values) => Math.round(values.reduce((sum, value) => sum + value, 0) / values.length * 1000) / 1000;
 const syntheticMetrics = {
   source: "synthetic timestamp/blendshape/quality fixture",
   before: {
@@ -335,6 +377,11 @@ const syntheticMetrics = {
     droppedInferenceOpportunityCount: null,
     lateInferenceFrameCount: null,
     misclassificationCount: actualSpeakingBefore,
+    happyFalsePositiveCount: happyFalsePositiveBefore,
+    sadFalsePositiveCount: sadFalsePositiveBefore,
+    neutralAccuracyPercent: neutralAccuracyBefore,
+    averageReactionLatencyMs: average(legacyReactionTimes),
+    testedFps: [5, 10, 30],
   },
   after: {
     reactionTimeMsByFps: { 5: actualPipelineTimes[0], 10: actualPipelineTimes[1], 30: Math.round(actualPipelineTimes[2] * 1000) / 1000 },
@@ -346,9 +393,14 @@ const syntheticMetrics = {
     droppedInferenceOpportunityCount: metricSummary.droppedInferenceOpportunityCount,
     lateInferenceFrameCount: metricSummary.lateInferenceFrameCount,
     misclassificationCount: actualSpeakingAfter,
+    happyFalsePositiveCount: happyFalsePositiveAfter,
+    sadFalsePositiveCount: sadFalsePositiveAfter,
+    neutralAccuracyPercent: neutralAccuracyAfter,
+    averageReactionLatencyMs: average(actualPipelineTimes),
+    testedFps: [5, 10, 30],
   },
 };
-check("同一 fixture 可輸出完整 before/after synthetic 指標", syntheticMetrics.after.firstStableTimeMs === 400 && syntheticMetrics.after.reacquireTimeMs === 600 && syntheticMetrics.after.misclassificationCount === 0);
+check("同一 fixture 可輸出完整 before/after synthetic 指標", syntheticMetrics.after.firstStableTimeMs === 400 && syntheticMetrics.after.reacquireTimeMs === 600 && syntheticMetrics.after.misclassificationCount === 0 && syntheticMetrics.after.happyFalsePositiveCount === 0 && syntheticMetrics.after.sadFalsePositiveCount === 0 && syntheticMetrics.after.neutralAccuracyPercent > syntheticMetrics.before.neutralAccuracyPercent);
 
 if (failures.length) {
   console.error(`❌ ${failures.length} 項 Timestamp/Speech/Diagnostics 測試失敗（通過 ${passed}）：`);
