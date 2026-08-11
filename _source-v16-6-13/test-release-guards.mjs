@@ -69,7 +69,8 @@ check("手動部署 workflow 只取得必要 contents write 權限", /^permissio
 const requiredWorkflowChecks = [
   "node --check app.js",
   "test-compat.mjs", "test-accuracy.mjs", "test-maintenance.mjs", "test-acceptance.mjs", "test-reacquire.mjs",
-  "test-blur.mjs", "replay-test.mjs", "test-release-guards.mjs", "test-offline-package.mjs", "test-stability-quality.mjs", "diag-run.mjs",
+  "test-blur.mjs", "replay-test.mjs", "test-release-guards.mjs", "test-offline-package.mjs", "test-stability-quality.mjs",
+  "test-timestamp-speech-diagnostics.mjs", "diag-run.mjs",
 ];
 check("手動部署前執行完整現有驗證", requiredWorkflowChecks.every((command) => workflowSource.includes(command)));
 const runtimeFiles = parseBashArray(workflowSource, "RUNTIME_FILES");

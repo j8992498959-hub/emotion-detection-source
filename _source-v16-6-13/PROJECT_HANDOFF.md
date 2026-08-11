@@ -29,7 +29,7 @@
   新增 test-maintenance.mjs；未動情緒權重/browInnerUp 0.45/距離門檻，未破壞 v16-6-11/12 機制）。
   iPhone 曾於 v16-6-8 時點實機通過；本次新增的 baseline／品質 gate／穩定器／session diagnostics 仍需重新實測，
   **Android 全部待實機確認**（見 PROTOTYPE_V16.md「v16-6-13」清單，
-  需附實機診斷 JSON／驗收報告 JSON／測試紀錄才可標通過）。快取名稱 `emotion-mvp-v16-6-13-offline-2`。
+  需附實機診斷 JSON／驗收報告 JSON／測試紀錄才可標通過）。目前來源分支快取名稱 `emotion-mvp-v16-6-13-offline-3`，尚未部署。
   v16-6-12 準確度穩定化（margin、多幀中位數、品質裁定、finalConfidence 降權）。
   v16-6-11 Android/iOS 相容性強化（preflight、階梯 fallback、watchdog、多人主臉、quality gate、診斷面板）。
   v16-6-10 修 v16-6-9 驗收問題（漏偵測不立即歸零、STABILITY 5、55% 門檻、numFaces 2）。
@@ -69,10 +69,11 @@
 - Camera warm-up：相機播放後 1 秒不寫入任何 baseline 或平滑歷史；相機切換／恢復會重新暖機。
 - Baseline Calibration：沒有既存 baseline 時自動收集連續 2 秒自然表情；品質不足會清空本次進度，不覆寫原有 baseline。
 - Face Quality gating：納入 yaw／左右側臉、低光、背光、既有真實 blurScore、多人／距離，以及 landmark 整體、雙眼與嘴部完整度；遮擋只能標記為「可能遮擋」，不是物件遮擋辨識。
-- 單一 Emotion Stabilizer：整合 7 幀 median／5 票 voting／55 進入與 42 離開 hysteresis／300ms dwell／1200ms switch hold，取代舊的獨立連續計數切換邏輯。
-- Event diagnostics：只在 capture、calibration、face、quality、emotion 狀態改變時記錄，最多 200 筆；Diagnostics JSON 增加 transition log 與 session summary，不改 CSV。
+- 單一 Emotion Stabilizer：整合 400ms timestamp window／5 個等距時間證據槽／時間平衡 median／按 elapsed time 換算的 raw-score EMA／55 進入與 42 離開 hysteresis／300ms dwell／1200ms switch hold；完整 pipeline 的 5/10/30 FPS synthetic switch latency 為 800/800/766.667ms（差 33.333ms）。
+- Mouth-only guard：只用既有 jaw/mouth blendshape 的持續變化與 cheek/eye/brow/nose 佐證，阻擋純嘴部活動形成新的 Happy/Sad；不使用麥克風或影像紀錄，不重調核心情緒權重。
+- Event diagnostics：只在 capture、calibration、face、quality、emotion、mouthOnly 狀態改變時記錄，transition log/CSV 保留最近 200 筆；完整 session counter/latency 不依賴此截斷。Diagnostics JSON 新增 inference mean/P95、App cadence 的 late/dropped inference opportunities 與 Re-acquire latency，並提供獨立 transition CSV。既有 validation/test-log CSV 完全不改。
 - Adaptive threshold 未加入：目前固定回歸資料沒有證明它優於固定門檻；避免加入未驗證公式或 Confidence×FaceQuality 類乘法作為新判定規則。
-- PWA 快取更新為 `emotion-mvp-v16-6-13-offline-2`，讓既有安裝版能收到本次 `app.js`；MediaPipe 仍為 0.10.35，模型與本機 runtime 路徑不變。
+- PWA 快取更新為 `emotion-mvp-v16-6-13-offline-3`，讓日後手動部署後的既有安裝版能收到本次 `app.js`；MediaPipe 仍為 0.10.35，模型與本機 runtime 路徑不變。本分支尚未部署。
 
 ## 待辦 / 下一步
 

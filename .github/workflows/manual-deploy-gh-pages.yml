@@ -37,6 +37,7 @@ jobs:
             "test-release-guards.mjs"
             "test-offline-package.mjs"
             "test-stability-quality.mjs"
+            "test-timestamp-speech-diagnostics.mjs"
             "diag-run.mjs"
           )
           for test_file in "${TESTS[@]}"; do

@@ -101,8 +101,8 @@ if (exists("app.js")) {
 }
 if (exists("sw.js")) {
   const sw = read("sw.js");
-  check("sw.js 使用新版 offline cache 名稱", sw.includes('emotion-mvp-v16-6-13-offline-2'));
-  check("app.js 與 sw.js 使用相同 cache 名稱", read("app.js").includes('emotion-mvp-v16-6-13-offline-2'));
+  check("sw.js 使用新版 offline cache 名稱", sw.includes('emotion-mvp-v16-6-13-offline-3'));
+  check("app.js 與 sw.js 使用相同 cache 名稱", read("app.js").includes('emotion-mvp-v16-6-13-offline-3'));
   check("sw.js 以 cache.addAll 原子預快取", /cache\.addAll\([^)]*(?:APP_SHELL|PRECACHE_ASSETS)/s.test(sw));
   for (const localPath of localRuntimePaths) {
     check(`sw.js 預快取本機 runtime 路徑：${localPath}`, sw.includes(localPath));

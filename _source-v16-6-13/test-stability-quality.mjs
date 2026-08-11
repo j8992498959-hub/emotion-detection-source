@@ -120,12 +120,12 @@ if (stabilizer) {
     result = h.advanceEmotionStability(stabilizer, { candidate: candidate("happy"), scores: { happy: 80, angry: 10 }, now: 1000 + index * 100 });
     stabilizer = result.stabilizer;
   }
-  check("5/7 投票加 dwell 後進入 happy", result.decision?.key === "happy" && result.voteCount >= 5);
+  check("400ms 五槽投票加 dwell 後進入 happy", result.decision?.key === "happy" && result.voteCount >= 5);
   const held = h.advanceEmotionStability(stabilizer, { candidate: candidate("angry"), scores: { happy: 80, angry: 90 }, now: 2000, allowUpdate: false });
-  check("品質 gate 關閉時不寫歷史並維持決策", held.decision?.key === "happy" && held.stabilizer.history.length === stabilizer.history.length);
+  check("品質 gate 關閉時不寫歷史、移除過期樣本並維持決策", held.decision?.key === "happy" && held.stabilizer.history.length === 0);
 } else {
   check("快速交錯不切換", false);
-  check("5/7 投票加 dwell 後進入 happy", false);
+  check("400ms 五槽投票加 dwell 後進入 happy", false);
   check("品質 gate 關閉時不寫歷史並維持決策", false);
 }
 
