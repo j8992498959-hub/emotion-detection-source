@@ -1,4 +1,4 @@
-const CACHE_NAME = "emotion-mvp-v16-6-13-offline-3";
+const CACHE_NAME = "emotion-mvp-v16-6-13-offline-4";
 const APP_SHELL = [
   "./",
   "./index.html",

@@ -1,4 +1,4 @@
-const CACHE_NAME = "emotion-mvp-v16-6-13-offline-3";
+const CACHE_NAME = "emotion-mvp-v16-6-13-offline-4";
 const APP_VERSION = "v16-6-13";
 let acceptancePerfTimer = 0; // 實機驗收面板的效能讀數計時器（在頂層 init 前宣告，避免 TDZ）。
 let detectBeatTimer = 0; // 偵測流水燈的熄滅計時器。
@@ -970,11 +970,12 @@ function computeQualityFlags({
   return flags;
 }
 
-function evaluateCalibrationQuality({ qualityScore, qualityFlags = [], faceCount = 0 } = {}) {
+function evaluateCalibrationQuality({ qualityScore, qualityFlags = [], faceCount = 0, speaking = false } = {}) {
   const blocked = ["sideFace", "dark", "backlit", "blurry", "tooFar", "multiFace", "landmarkIncomplete", "possibleOcclusion"];
   const reasons = blocked.filter((flag) => qualityFlags.includes(flag));
   if (faceCount !== 1) reasons.push("faceCount");
   if (!(Number(qualityScore) >= 0.7)) reasons.push("qualityScore");
+  if (speaking) reasons.push("speaking");
   return { accepted: reasons.length === 0, reasons: [...new Set(reasons)] };
 }
 
@@ -1015,6 +1016,23 @@ function advanceBaselineCalibration(session, { now = 0, qualityAccepted = false,
   if (blendshapes && typeof blendshapes === "object") next.blendshapeSamples.push(normalizeBlendshapeMap(blendshapes));
   const complete = now - next.acceptedSince >= Number(next.requiredMs || BASELINE_REQUIRED_MS) && next.samples.length >= 5;
   return { session: next, accepted: true, reset: false, complete };
+}
+
+function advanceCalibrationMouthHistory(
+  history,
+  { blendshapes = null, now = 0, qualityAccepted = false, windowMs = TEMPORAL_WINDOW_MS } = {}
+) {
+  const next = Array.isArray(history)
+    ? history.map((entry) => ({ atMs: Number(entry?.atMs), value: { ...(entry?.value || {}) } }))
+    : [];
+  pruneTemporalHistory(next, now, windowMs);
+  if (qualityAccepted && blendshapes && typeof blendshapes === "object") {
+    pushBlendshapeHistory(next, blendshapes, now, windowMs);
+  }
+  return {
+    history: next,
+    mouthOnly: computeMouthOnlyActivation(next, now, windowMs),
+  };
 }
 
 const QUALITY_FLAG_LABELS = {
@@ -1250,6 +1268,7 @@ const state = {
   calibrationSession: null,
   calibrationSamples: [],
   calibrationBlendshapeSamples: [],
+  calibrationMouthHistory: [],
   calibrationEndsAt: 0,
   burstCapturing: false,
   burstCount: 0,
@@ -2377,7 +2396,7 @@ async function detectEmotion(now = performance.now()) {
     blurScore: gate.blurScore,
     landmarkIntegrity,
   });
-  const calibrationQuality = evaluateCalibrationQuality({
+  const visualCalibrationQuality = evaluateCalibrationQuality({
     qualityScore: gate.quality,
     qualityFlags: captureQualityFlags,
     faceCount: faces.length,
@@ -2410,6 +2429,19 @@ async function detectEmotion(now = performance.now()) {
   const calibrationBlendshapes = normalizeBlendshapeMap(bs);
   const calibrationSignals = deriveSignals(calibrationBlendshapes);
   if (state.calibratingNeutral) {
+    const calibrationMouthStep = advanceCalibrationMouthHistory(state.calibrationMouthHistory, {
+      blendshapes: calibrationBlendshapes,
+      now,
+      qualityAccepted: visualCalibrationQuality.accepted,
+      windowMs: TEMPORAL_WINDOW_MS,
+    });
+    state.calibrationMouthHistory = calibrationMouthStep.history;
+    const calibrationQuality = evaluateCalibrationQuality({
+      qualityScore: gate.quality,
+      qualityFlags: captureQualityFlags,
+      faceCount: faces.length,
+      speaking: calibrationMouthStep.mouthOnly.active,
+    });
     state.sessionDiagnostics = recordSessionEvent(state.sessionDiagnostics, {
       type: "calibration",
       state: calibrationQuality.accepted ? "collecting" : "quality-blocked",
@@ -2836,6 +2868,7 @@ function startNeutralCalibration(options = {}) {
   state.calibrationSession = createBaselineCalibrationSession({ mode: options.mode || "manual", requiredMs: BASELINE_REQUIRED_MS });
   state.calibrationSamples = [];
   state.calibrationBlendshapeSamples = [];
+  state.calibrationMouthHistory = [];
   state.calibrationEndsAt = performance.now() + BASELINE_REQUIRED_MS;
   calibrateNeutralButton.classList.add("is-calibrating");
   calibrationStatus.textContent = `${options.mode === "auto" ? "首次自動校正" : "校正"}中…請保持面無表情，並維持正臉、光線與畫面清晰 2 秒。`;
@@ -2868,6 +2901,7 @@ function finishNeutralCalibration() {
   state.calibrationSession = null;
   state.calibrationSamples = [];
   state.calibrationBlendshapeSamples = [];
+  state.calibrationMouthHistory = [];
   if (samples.length < 5) {
     calibrationStatus.textContent = "校正樣本不足，請讓臉保持在畫面中再試一次。";
     return;
@@ -2890,6 +2924,7 @@ function clearNeutralCalibration() {
   state.neutralBaseline = null;
   state.neutralBlendshapeBaseline = null;
   state.calibrationSession = null;
+  state.calibrationMouthHistory = [];
   saveTuningPrefs();
   calibrationStatus.textContent = "已清除校正，恢復預設靈敏度判斷。";
 }
@@ -3378,6 +3413,7 @@ function applyStableDecision(candidate, now, scores = null, allowUpdate = true) 
 function clearTemporalHistories(target = state) {
   if (Array.isArray(target?.emotionHistory)) target.emotionHistory.length = 0;
   if (Array.isArray(target?.blendshapeHistory)) target.blendshapeHistory.length = 0;
+  if (Array.isArray(target?.calibrationMouthHistory)) target.calibrationMouthHistory.length = 0;
   if (target?.emotionStabilizer) {
     target.emotionStabilizer.history = [];
     target.emotionStabilizer.pendingKey = "";
@@ -5057,6 +5093,7 @@ window.__emotionAppTestHooks = {
   evaluateCalibrationQuality,
   createBaselineCalibrationSession,
   advanceBaselineCalibration,
+  advanceCalibrationMouthHistory,
   createEmotionStabilityState,
   advanceEmotionStability,
   pruneTemporalHistory,

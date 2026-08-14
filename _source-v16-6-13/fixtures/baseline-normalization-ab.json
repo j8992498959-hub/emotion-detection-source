@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "description": "Synthetic timestamp/blendshape/quality Baseline A/B fixture; contains no image, audio, pixel, canvas, blob, base64 or landmark coordinates.",
+  "windowMs": 400,
+  "fps": 10,
+  "samplesPerScenario": 18,
+  "baseline": {
+    "_neutral": 0.82,
+    "browDownLeft": 0.16,
+    "browDownRight": 0.18,
+    "browInnerUp": 0.14,
+    "eyeWideLeft": 0.12,
+    "eyeWideRight": 0.13,
+    "jawOpen": 0.08,
+    "mouthFrownLeft": 0.17,
+    "mouthFrownRight": 0.18,
+    "mouthLowerDownLeft": 0.11,
+    "mouthLowerDownRight": 0.12,
+    "mouthPressLeft": 0.1,
+    "mouthPressRight": 0.11,
+    "mouthSmileLeft": 0.28,
+    "mouthSmileRight": 0.3
+  },
+  "scenarios": [
+    {
+      "id": "neutral",
+      "expected": "neutral",
+      "inferenceMs": [18, 20, 19],
+      "frames": [
+        { "_neutral": 0.82, "browDownLeft": 0.16, "browDownRight": 0.18, "browInnerUp": 0.14, "eyeWideLeft": 0.12, "eyeWideRight": 0.13, "jawOpen": 0.08, "mouthFrownLeft": 0.17, "mouthFrownRight": 0.18, "mouthSmileLeft": 0.28, "mouthSmileRight": 0.3 },
+        { "_neutral": 0.8, "browDownLeft": 0.17, "browDownRight": 0.17, "browInnerUp": 0.13, "eyeWideLeft": 0.13, "eyeWideRight": 0.12, "jawOpen": 0.09, "mouthFrownLeft": 0.16, "mouthFrownRight": 0.19, "mouthSmileLeft": 0.29, "mouthSmileRight": 0.29 },
+        { "_neutral": 0.84, "browDownLeft": 0.15, "browDownRight": 0.19, "browInnerUp": 0.15, "eyeWideLeft": 0.11, "eyeWideRight": 0.14, "jawOpen": 0.07, "mouthFrownLeft": 0.18, "mouthFrownRight": 0.17, "mouthSmileLeft": 0.27, "mouthSmileRight": 0.31 }
+      ]
+    },
+    {
+      "id": "happy",
+      "expected": "happy",
+      "inferenceMs": [21, 23, 22],
+      "frames": [
+        { "_neutral": 0.08, "mouthSmileLeft": 0.76, "mouthSmileRight": 0.78, "cheekSquintLeft": 0.48, "cheekSquintRight": 0.5, "jawOpen": 0.08 },
+        { "_neutral": 0.07, "mouthSmileLeft": 0.8, "mouthSmileRight": 0.77, "cheekSquintLeft": 0.51, "cheekSquintRight": 0.49, "jawOpen": 0.1 },
+        { "_neutral": 0.09, "mouthSmileLeft": 0.78, "mouthSmileRight": 0.81, "cheekSquintLeft": 0.5, "cheekSquintRight": 0.52, "jawOpen": 0.09 }
+      ]
+    },
+    {
+      "id": "angry",
+      "expected": "angry",
+      "inferenceMs": [24, 25, 23],
+      "frames": [
+        { "_neutral": 0.08, "browDownLeft": 0.72, "browDownRight": 0.74, "mouthPressLeft": 0.5, "mouthPressRight": 0.48, "noseSneerLeft": 0.43, "noseSneerRight": 0.41 },
+        { "_neutral": 0.07, "browDownLeft": 0.75, "browDownRight": 0.71, "mouthPressLeft": 0.48, "mouthPressRight": 0.51, "noseSneerLeft": 0.4, "noseSneerRight": 0.44 },
+        { "_neutral": 0.09, "browDownLeft": 0.73, "browDownRight": 0.76, "mouthPressLeft": 0.52, "mouthPressRight": 0.49, "noseSneerLeft": 0.45, "noseSneerRight": 0.42 }
+      ]
+    },
+    {
+      "id": "sad",
+      "expected": "sad",
+      "inferenceMs": [22, 24, 23],
+      "frames": [
+        { "_neutral": 0.08, "browInnerUp": 0.74, "mouthFrownLeft": 0.62, "mouthFrownRight": 0.64, "mouthLowerDownLeft": 0.44, "mouthLowerDownRight": 0.46 },
+        { "_neutral": 0.07, "browInnerUp": 0.77, "mouthFrownLeft": 0.65, "mouthFrownRight": 0.62, "mouthLowerDownLeft": 0.46, "mouthLowerDownRight": 0.43 },
+        { "_neutral": 0.09, "browInnerUp": 0.75, "mouthFrownLeft": 0.63, "mouthFrownRight": 0.66, "mouthLowerDownLeft": 0.45, "mouthLowerDownRight": 0.47 }
+      ]
+    },
+    {
+      "id": "neutral-speaking",
+      "expected": "neutral",
+      "inferenceMs": [20, 22, 21],
+      "frames": [
+        { "_neutral": 0.72, "jawOpen": 0.1, "mouthLowerDownLeft": 0.12, "mouthLowerDownRight": 0.13, "mouthPucker": 0.08 },
+        { "_neutral": 0.58, "jawOpen": 0.68, "mouthLowerDownLeft": 0.45, "mouthLowerDownRight": 0.43, "mouthPucker": 0.36 },
+        { "_neutral": 0.7, "jawOpen": 0.15, "mouthLowerDownLeft": 0.16, "mouthLowerDownRight": 0.14, "mouthPucker": 0.1 }
+      ]
+    },
+    {
+      "id": "happy-speaking",
+      "expected": "happy",
+      "inferenceMs": [23, 25, 24],
+      "frames": [
+        { "_neutral": 0.04, "mouthSmileLeft": 0.96, "mouthSmileRight": 0.98, "cheekSquintLeft": 0.86, "cheekSquintRight": 0.88, "jawOpen": 0.1 },
+        { "_neutral": 0.03, "mouthSmileLeft": 0.98, "mouthSmileRight": 0.96, "cheekSquintLeft": 0.88, "cheekSquintRight": 0.86, "jawOpen": 0.42 },
+        { "_neutral": 0.04, "mouthSmileLeft": 0.97, "mouthSmileRight": 0.99, "cheekSquintLeft": 0.87, "cheekSquintRight": 0.89, "jawOpen": 0.11 }
+      ]
+    },
+    { "id": "side-left", "expected": "blocked", "qualityScore": 0.9, "qualityFlags": ["sideFace"] },
+    { "id": "side-right", "expected": "blocked", "qualityScore": 0.9, "qualityFlags": ["sideFace"] },
+    { "id": "low-light", "expected": "blocked", "qualityScore": 0.3, "qualityFlags": ["dark"] },
+    { "id": "backlight", "expected": "blocked", "qualityScore": 0.45, "qualityFlags": ["backlit"] },
+    { "id": "mouth-occlusion", "expected": "blocked", "qualityScore": 0.5, "qualityFlags": ["landmarkIncomplete", "possibleOcclusion"] },
+    { "id": "eye-occlusion", "expected": "blocked", "qualityScore": 0.5, "qualityFlags": ["landmarkIncomplete", "possibleOcclusion"] },
+    {
+      "id": "face-lost-reacquire",
+      "expected": "reacquired",
+      "events": [
+        { "atMs": 0, "type": "face", "state": "stable" },
+        { "atMs": 1000, "type": "face", "state": "lost" },
+        { "atMs": 1600, "type": "face", "state": "reacquired" }
+      ]
+    }
+  ]
+}
