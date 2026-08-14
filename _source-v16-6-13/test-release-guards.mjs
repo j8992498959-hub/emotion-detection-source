@@ -66,16 +66,24 @@ const rootTriggers = [...triggerBlock.matchAll(/^ {2}([a-z_]+):/gm)].map((match)
 check("手動部署 workflow 存在且只有 workflow_dispatch 觸發", workflowSource.includes("name: Manual deploy verified PWA to gh-pages") && rootTriggers.length === 1 && rootTriggers[0] === "workflow_dispatch" && !/^ {2}(push|pull_request|schedule):/m.test(triggerBlock));
 check("手動部署 workflow 只取得必要 contents write 權限", /^permissions:\s*\r?\n {2}contents: write\s*$/m.test(workflowSource));
 
-const requiredWorkflowChecks = [
-  "node --check app.js",
-  "test-compat.mjs", "test-accuracy.mjs", "test-maintenance.mjs", "test-acceptance.mjs", "test-reacquire.mjs",
-  "test-blur.mjs", "replay-test.mjs", "test-release-guards.mjs", "test-offline-package.mjs", "test-stability-quality.mjs",
-  "test-timestamp-speech-diagnostics.mjs", "diag-run.mjs",
-];
-check("手動部署前執行完整現有驗證", requiredWorkflowChecks.every((command) => workflowSource.includes(command)));
+const independentlyExecutableTests = fs
+  .readdirSync(new URL(".", import.meta.url), { withFileTypes: true })
+  .filter((entry) => entry.isFile() && /^test-.*\.mjs$/.test(entry.name))
+  .map((entry) => entry.name)
+  .sort();
+const missingWorkflowTests = independentlyExecutableTests.filter((testFile) => !workflowSource.includes(`"${testFile}"`));
+const requiredStandaloneChecks = ["replay-test.mjs", "diag-run.mjs"];
+check(
+  `手動部署前執行全部現有 test-*.mjs（缺少：${missingWorkflowTests.join(", ") || "none"}）`,
+  independentlyExecutableTests.length > 0 && missingWorkflowTests.length === 0 && requiredStandaloneChecks.every((command) => workflowSource.includes(command))
+);
+check(
+  "手動部署前對 app.js 與 sw.js 執行語法檢查",
+  workflowSource.includes("node --check app.js") && workflowSource.includes("node --check sw.js")
+);
 const runtimeFiles = parseBashArray(workflowSource, "RUNTIME_FILES");
 const runtimeDirs = parseBashArray(workflowSource, "RUNTIME_DIRS");
-check("部署 staging 只由 source PWA allowlist 建立", workflowSource.includes('SOURCE_DIR="_source-v16-6-13"') && workflowSource.includes('RELEASE_DIR="$RUNNER_TEMP/pwa-release"') && runtimeFiles.includes("THIRD_PARTY_LICENSES.txt") && runtimeDirs.join("|") === "icons|models|vendor" && !workflowSource.includes('cp -R "$SOURCE_DIR/."'));
+check("部署 staging 只由 GitHub Pages runtime allowlist 建立", workflowSource.includes('SOURCE_DIR="_source-v16-6-13"') && workflowSource.includes('RELEASE_DIR="$RUNNER_TEMP/pwa-release"') && runtimeFiles.includes("THIRD_PARTY_LICENSES.txt") && !runtimeFiles.includes("_redirects") && runtimeDirs.join("|") === "icons|models|vendor" && !workflowSource.includes('cp -R "$SOURCE_DIR/."'));
 const missingRuntimeFiles = runtimeFiles.filter((file) => !fs.existsSync(new URL(`./${file}`, import.meta.url)));
 const missingRuntimeDirs = runtimeDirs.filter((dir) => !fs.existsSync(new URL(`./${dir}/`, import.meta.url)));
 check(`workflow runtime allowlist paths exist in source (${[...missingRuntimeFiles, ...missingRuntimeDirs].join(", ") || "none missing"})`, runtimeFiles.length > 0 && runtimeDirs.length > 0 && missingRuntimeFiles.length === 0 && missingRuntimeDirs.length === 0);
@@ -83,8 +91,11 @@ check("部署只在 runner 暫存 worktree 更新 gh-pages", workflowSource.incl
 
 const verifyPosition = workflowSource.indexOf("Run complete verification");
 const stagePosition = workflowSource.indexOf("Stage allowlisted PWA runtime");
+const stagedPackageVerifier = 'node _source-v16-6-13/test-offline-package.mjs "$RELEASE_DIR"';
+const stagingVerifierPosition = workflowSource.indexOf(stagedPackageVerifier);
 const deployPosition = workflowSource.indexOf("Update gh-pages only when content changed");
-check("驗證成功後才封裝並部署", verifyPosition >= 0 && stagePosition > verifyPosition && deployPosition > stagePosition);
+check("staging 後會驗證實際 RELEASE_DIR", stagingVerifierPosition >= 0);
+check("驗證成功後才封裝，且 staging verifier 先於部署", verifyPosition >= 0 && stagePosition > verifyPosition && stagingVerifierPosition > stagePosition && deployPosition > stagingVerifierPosition);
 
 const expectedHeaders = [
   "時間", "人工標記表情", "AI 原始最高情緒", "AI 最終判斷", "happy 分數", "angry 分數", "sad 分數", "surprised 分數", "neutral 分數",

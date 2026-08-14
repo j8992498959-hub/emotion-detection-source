@@ -26,6 +26,7 @@ jobs:
         run: |
           set -euo pipefail
           node --check app.js
+          node --check sw.js
           TESTS=(
             "test-compat.mjs"
             "test-accuracy.mjs"
@@ -38,6 +39,7 @@ jobs:
             "test-offline-package.mjs"
             "test-stability-quality.mjs"
             "test-timestamp-speech-diagnostics.mjs"
+            "test-baseline-normalization-ab.mjs"
             "diag-run.mjs"
           )
           for test_file in "${TESTS[@]}"; do
@@ -50,7 +52,7 @@ jobs:
           set -euo pipefail
           SOURCE_DIR="_source-v16-6-13"
           RELEASE_DIR="$RUNNER_TEMP/pwa-release"
-          RUNTIME_FILES=("_redirects" "app.js" "index.html" "manifest.webmanifest" "styles.css" "sw.js" "THIRD_PARTY_LICENSES.txt")
+          RUNTIME_FILES=("app.js" "index.html" "manifest.webmanifest" "styles.css" "sw.js" "THIRD_PARTY_LICENSES.txt")
           RUNTIME_DIRS=("icons" "models" "vendor")
 
           mkdir -p "$RELEASE_DIR"
@@ -62,6 +64,13 @@ jobs:
             test -d "$SOURCE_DIR/$runtime_dir"
             cp -R -- "$SOURCE_DIR/$runtime_dir" "$RELEASE_DIR/$runtime_dir"
           done
+
+      - name: Verify staged PWA runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          RELEASE_DIR="$RUNNER_TEMP/pwa-release"
+          node _source-v16-6-13/test-offline-package.mjs "$RELEASE_DIR"
 
       - name: Update gh-pages only when content changed
         shell: bash
