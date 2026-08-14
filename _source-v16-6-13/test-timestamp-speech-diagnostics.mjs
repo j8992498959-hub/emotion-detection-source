@@ -296,7 +296,7 @@ const testLogHeader = h.testLogToCsv?.([])?.split(/\r?\n/)[0];
 check("既有 validation CSV 前 13 欄完全不變", validationHeader?.split(",").slice(0, 13).join(",") === "時間,人工標記表情,AI 原始最高情緒,AI 最終判斷,happy 分數,angry 分數,sad 分數,surprised 分數,neutral 分數,信心等級,是否不確定,品質提示,是否正確");
 check("既有 test-log CSV header 完全不變", testLogHeader === "timestamp,version,userAgent,delegate,cameraMode,faceCount,selectedFaceIndex,finalEmotion,finalConfidence,qualityFlags,reasonForUncertain,humanLabel");
 
-check("app 與 sw cache version 已同步且 MediaPipe 仍為 0.10.35", /const CACHE_NAME = "emotion-mvp-v16-6-13-offline-3"/.test(src) && fs.readFileSync(new URL("./sw.js", import.meta.url), "utf8").includes('const CACHE_NAME = "emotion-mvp-v16-6-13-offline-3"') && src.includes('const TASKS_VISION_VERSION = "0.10.35"'));
+check("app 與 sw cache version 已同步且 MediaPipe 仍為 0.10.35", /const CACHE_NAME = "emotion-mvp-v16-6-13-offline-4"/.test(src) && fs.readFileSync(new URL("./sw.js", import.meta.url), "utf8").includes('const CACHE_NAME = "emotion-mvp-v16-6-13-offline-4"') && src.includes('const TASKS_VISION_VERSION = "0.10.35"'));
 
 // 同一 fixture 的 before/after 指標：before 代表 7-frame/5-vote 與舊 session summary 契約；
 // 舊版沒有記錄的統計明確以 null 表示，不用推估值冒充瀏覽器/相機證據。
