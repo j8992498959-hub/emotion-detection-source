@@ -32,11 +32,11 @@
 - Consumes: existing `windowMs`, quality flags, blendshape naming, classifier hooks, and timestamp stabilizer from `app.js`.
 - Produces: `BASELINE_AB_METRICS` JSON with Raw, subtraction, and normalized results for accuracy, per-emotion false positives, uncertain rate, switch count, first-stable latency, mean/P95 inference latency, and FPS.
 
-- [ ] **Step 1: Create a fixed personal-baseline fixture**
+- [x] **Step 1: Create a fixed personal-baseline fixture**
 
   Add literal hand-authored baseline samples and timestamped scenarios for Neutral, Happy, Angry, Sad, Neutral speaking, Happy speaking, left/right side face, low light, backlight, mouth/eye occlusion, Face Lost, and Re-acquire. Give every processable frame an explicit expected label and synthetic `inferenceMs`; quality-only events contain only numeric quality values and text flags.
 
-- [ ] **Step 2: Write formula and scope tests before production code**
+- [x] **Step 2: Write formula and scope tests before production code**
 
   Assert the wished-for API:
 
@@ -48,15 +48,15 @@
 
   Use literal expected values to prove normalized mouth/eye/brow coefficients equal `max(0, current - baseline) / max(0.000001, 1 - baseline)`, current subtraction remains `max(0, current - baseline - 0.04)`, and a non-target coefficient remains on current subtraction in normalized mode.
 
-- [ ] **Step 3: Write speaking calibration RED tests**
+- [x] **Step 3: Write speaking calibration RED tests**
 
   Assert `evaluateCalibrationQuality({ qualityScore: 0.9, qualityFlags: [], faceCount: 1, speaking: true })` rejects with reason `speaking`. Exercise the real calibration-history helper with 400 ms timestamped neutral-speaking samples, and assert side/lighting/occlusion-rejected frames do not enter it and Face Lost/Re-acquire clearing empties it.
 
-- [ ] **Step 4: Write the three-mode A/B runner and retention gate**
+- [x] **Step 4: Write the three-mode A/B runner and retention gate**
 
   Run all three modes over the same fixture using real scoring/stability helpers. Count first stable emotion as acquisition, not a switch. Assert normalized mode has at least the required improvement, still recognizes true Happy/Angry/Sad and Happy-speaking evidence, and does not materially regress uncertain rate, P95 latency, or FPS.
 
-- [ ] **Step 5: Run the focused test and verify RED**
+- [x] **Step 5: Run the focused test and verify RED**
 
   Run:
 
@@ -76,19 +76,19 @@
 - Consumes: `normalizeBlendshapeMap`, `NEUTRAL_BLENDSHAPE_MARGIN`, `TEMPORAL_WINDOW_MS`, `computeMouthOnlyActivation`, and `clearTemporalHistories`.
 - Produces: `advanceCalibrationMouthHistory` and a `speaking` calibration-quality reason; production keeps current subtraction because the RED A/B run measured 0% FP and Neutral-accuracy improvement.
 
-- [ ] **Step 1: Keep the A/B transform test-only after retention failure**
+- [x] **Step 1: Keep the A/B transform test-only after retention failure**
 
   Preserve the exact Raw/current-subtraction/targeted-normalized formulas in the deterministic regression runner. Do not add a runtime mode or thread it through scoring because the pre-implementation A/B result did not meet the approved 20% retention gate.
 
-- [ ] **Step 2: Add calibration-only timestamp history**
+- [x] **Step 2: Add calibration-only timestamp history**
 
   Add `state.calibrationMouthHistory`. A helper accepts a calibration frame only when the existing visual quality gate passes, prunes it by the 400 ms timestamp window, and computes mouth-only activation from real blendshape history. Reset it on calibration start/finish/clear and through the same Face Lost/stop/camera/re-acquire temporal clearing path.
 
-- [ ] **Step 3: Reject speaking from calibration**
+- [x] **Step 3: Reject speaking from calibration**
 
   Add the `speaking` input to `evaluateCalibrationQuality`. In the real detection path, compute visual quality first, advance the calibration-only history only for visually accepted frames, then reject/reset baseline collection when mouth-only activation is active. Do not add calibration frames to the tracking blendshape/emotion histories.
 
-- [ ] **Step 4: Run focused test and verify GREEN**
+- [x] **Step 4: Run focused test and verify GREEN**
 
   Run:
 
@@ -113,19 +113,19 @@
 - Consumes: current `emotion-mvp-v16-6-13-offline-3` cache contract and existing exact CSV headers.
 - Produces: matching `emotion-mvp-v16-6-13-offline-4` cache names and accurate test-count documentation.
 
-- [ ] **Step 1: Add the cache consistency assertion**
+- [x] **Step 1: Add the cache consistency assertion**
 
   Change the focused test expectation first so it requires the same new cache name in `app.js` and `sw.js`; run it and observe the expected failure before editing the cache constants.
 
-- [ ] **Step 2: Update both cache constants minimally**
+- [x] **Step 2: Update both cache constants minimally**
 
   Bump only the shared cache name in `app.js` and `sw.js`. Do not alter the manifest, local MediaPipe bundle, model, runtime allowlist, or workflow.
 
-- [ ] **Step 3: Update testing documentation**
+- [x] **Step 3: Update testing documentation**
 
   Document the new focused command, the baseline mode definitions, speaking exclusion, synthetic-only metric boundary, and correct existing timestamp test count. Do not claim physical-device verification.
 
-- [ ] **Step 4: Run focused PWA/CSV guards**
+- [x] **Step 4: Run focused PWA/CSV guards**
 
   Run timestamp/speech diagnostics, release guards, offline package, and the new baseline A/B test. Verify MediaPipe remains 0.10.35 and existing validation/test-log CSV headers are byte-for-byte unchanged.
 
@@ -138,18 +138,18 @@
 - Consumes: all project test commands and the pushed feature branch.
 - Produces: committed source-only branch and Draft PR against `agent/timestamp-speech-diagnostics-regression`.
 
-- [ ] **Step 1: Run every Node regression and syntax/diagnostic check**
+- [x] **Step 1: Run every Node regression and syntax/diagnostic check**
 
   Run all eleven existing test scripts, the new baseline A/B script, `node --check app.js`, and `diag-run.mjs`. Record every exact pass count and any diagnostic limitation.
 
-- [ ] **Step 2: Audit protected artifacts and Git state**
+- [x] **Step 2: Audit protected artifacts and Git state**
 
   Confirm MediaPipe version/model hash, manifest and existing CSV headers, `workflow_dispatch`-only deployment, no runtime media payload in fixture/exports, `git diff --check`, and remote `gh-pages` still at `f90549422ae950f19d6baa71dbecda94daf97cd5`.
 
-- [ ] **Step 3: Commit only intended files**
+- [x] **Step 3: Commit only intended files**
 
   Stage explicit paths and commit with a terse message. Verify the main checkout still has only its pre-existing untracked `AGENTS.md`, and all prior worktrees remain registered.
 
-- [ ] **Step 4: Push and create a Draft PR**
+- [x] **Step 4: Push and create a Draft PR**
 
   Push `agent/baseline-normalization-ab` and create a Draft PR with base `agent/timestamp-speech-diagnostics-regression`. Do not mark Ready, merge, run workflows, or deploy.

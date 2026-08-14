@@ -210,9 +210,75 @@ const guardrailsPass = normalized.uncertainRatePercent <= current.uncertainRateP
   && normalized.inferenceP95Ms <= current.inferenceP95Ms * 1.05
   && normalized.fps >= current.fps * 0.95;
 const recommendNormalized = (fpImprovementPercent >= 20 || neutralImprovementPercent >= 20) && guardrailsPass;
+
+const qualityScenarioIds = ["side-left", "side-right", "low-light", "backlight", "mouth-occlusion", "eye-occlusion"];
+const qualityGate = qualityScenarioIds.reduce((result, id, index) => {
+  const scenario = scenarios[id];
+  const gate = h.evaluateCalibrationQuality({
+    qualityScore: scenario.qualityScore,
+    qualityFlags: scenario.qualityFlags,
+    faceCount: 1,
+  });
+  const historyStep = h.advanceCalibrationMouthHistory([], {
+    blendshapes: scenarios.happy.frames[0],
+    now: index * 100,
+    qualityAccepted: gate.accepted,
+    windowMs: fixture.windowMs,
+  });
+  result.reasonsByScenario[id] = gate.reasons;
+  result.historyEntryCountByScenario[id] = historyStep.history.length;
+  if (!gate.accepted) result.blockedScenarioCount += 1;
+  return result;
+}, { blockedScenarioCount: 0, reasonsByScenario: {}, historyEntryCountByScenario: {} });
+
+const reacquireScenario = scenarios["face-lost-reacquire"];
+const makeFilledTemporalContainer = () => ({
+  emotionHistory: [{ atMs: 1 }],
+  blendshapeHistory: [{ atMs: 1 }],
+  calibrationMouthHistory: [{ atMs: 1 }],
+  emotionStabilizer: { ...h.createEmotionStabilityState(), history: [{ atMs: 1 }] },
+});
+const historiesAreEmpty = (container) => container.emotionHistory.length === 0
+  && container.blendshapeHistory.length === 0
+  && container.calibrationMouthHistory.length === 0
+  && container.emotionStabilizer.history.length === 0;
+let reacquireState = h.createReacquireStabilizer();
+let reacquireContainer = makeFilledTemporalContainer();
+let faceLostTransitionCount = 0;
+let reacquireTransitionCount = 0;
+let historyClearedAfterLost = false;
+let historyClearedAfterReacquire = false;
+for (const event of reacquireScenario.events) {
+  if (event.state === "lost") {
+    const step = h.advanceReacquireState(reacquireState, { facePresent: false });
+    reacquireState = step.stabilizer;
+    if (step.faceLostTransition) {
+      faceLostTransitionCount += 1;
+      h.clearTemporalHistories(reacquireContainer);
+      historyClearedAfterLost = historiesAreEmpty(reacquireContainer);
+      reacquireContainer = makeFilledTemporalContainer();
+    }
+  } else if (event.state === "reacquired") {
+    const step = h.advanceReacquireState(reacquireState, { facePresent: true, landmarksStable: true });
+    reacquireState = step.stabilizer;
+    if (step.reacquireTransition) {
+      reacquireTransitionCount += 1;
+      h.clearTemporalHistories(reacquireContainer);
+      historyClearedAfterReacquire = historiesAreEmpty(reacquireContainer);
+    }
+  }
+}
+
 const metrics = {
   source: "synthetic timestamp/blendshape/quality fixture",
   modes: byMode,
+  qualityGate,
+  reacquire: {
+    faceLostTransitionCount,
+    reacquireTransitionCount,
+    historyClearedAfterLost,
+    historyClearedAfterReacquire,
+  },
   comparisonToCurrentSubtraction: {
     fpImprovementPercent: Math.round(fpImprovementPercent * 1000) / 1000,
     neutralAccuracyImprovementPercent: Math.round(neutralImprovementPercent * 1000) / 1000,
@@ -220,6 +286,20 @@ const metrics = {
     recommendNormalized,
   },
 };
+check("六個品質 fixture 情境逐一被正式 calibration gate 阻擋", metrics.qualityGate?.blockedScenarioCount === 6
+  && Object.values(metrics.qualityGate?.historyEntryCountByScenario || {}).every((count) => count === 0)
+  && JSON.stringify(metrics.qualityGate?.reasonsByScenario) === JSON.stringify({
+    "side-left": ["sideFace"],
+    "side-right": ["sideFace"],
+    "low-light": ["dark", "qualityScore"],
+    backlight: ["backlit", "qualityScore"],
+    "mouth-occlusion": ["landmarkIncomplete", "possibleOcclusion", "qualityScore"],
+    "eye-occlusion": ["landmarkIncomplete", "possibleOcclusion", "qualityScore"],
+  }));
+check("Face Lost/Re-acquire fixture 會清空全部 timestamp history", metrics.reacquire?.faceLostTransitionCount === 1
+  && metrics.reacquire?.reacquireTransitionCount === 1
+  && metrics.reacquire?.historyClearedAfterLost === true
+  && metrics.reacquire?.historyClearedAfterReacquire === true);
 check("三種 mode 使用同一 fixture 且輸出完整可比較指標", modes.every((entry) => entry.predictions.length === 6 && Number.isFinite(entry.accuracyPercent) && Number.isFinite(entry.neutralAccuracyPercent) && Number.isFinite(entry.uncertainRatePercent) && Number.isFinite(entry.averageFirstStableLatencyMs) && Number.isFinite(entry.inferenceMeanMs) && Number.isFinite(entry.inferenceP95Ms) && entry.fps === 10));
 check("Clear Happy/Angry/Sad 可通過；Happy-speaking 不被錯判成 Neutral/Angry/Sad", modes.every((entry) => entry.predictions.filter((prediction) => ["happy", "angry", "sad"].includes(prediction.id)).every((prediction) => prediction.actual === prediction.expected) && entry.predictions.find((prediction) => prediction.id === "happy-speaking")?.actual === "uncertain"));
 check("Normalized 對現行 subtraction 改善 0%，未達 20% retention gate", fpImprovementPercent === 0 && neutralImprovementPercent === 0 && guardrailsPass === true && recommendNormalized === false);
