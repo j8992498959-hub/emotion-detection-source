@@ -1,6 +1,8 @@
 // Unified deterministic benchmark contract, metrics and production-hook regression.
 // Usage: node test-unified-regression-benchmark.mjs
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
 import {
   compareBenchmarkRuns,
   computeBenchmarkMetrics,
@@ -241,4 +243,275 @@ test("compares only identical benchmark populations", () => {
   assert.throws(() => compareBenchmarkRuns(control, { ...experiment, evaluationStatuses: [...experiment.evaluationStatuses].reverse() }), /Incompatible benchmark runs/);
 });
 
+function mkEl(id = "") {
+  const el = {
+    id, _text: "", hidden: false, disabled: false, width: 640, height: 480, value: "",
+    readyState: 4, videoWidth: 640, videoHeight: 480, paused: false, selectedOptions: [],
+    style: {}, dataset: {},
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    addEventListener() {}, removeEventListener() {}, append() {}, appendChild() {}, remove() {},
+    click() {}, setAttribute() {}, getAttribute() { return null; },
+    querySelector() { return mkEl(); }, querySelectorAll() { return []; },
+    getContext() { return new Proxy({}, { get: () => () => ({}) }); },
+    getBoundingClientRect() { return { width: 640, height: 480, top: 0, left: 0 }; },
+    play() { return Promise.resolve(); },
+  };
+  Object.defineProperty(el, "textContent", { get() { return el._text; }, set(value) { el._text = value; } });
+  return el;
+}
+
+function loadProductionHooks() {
+  const appSource = fs.readFileSync(new URL("./app.js", import.meta.url), "utf8");
+  const elements = {};
+  const documentStub = {
+    querySelector(selector) {
+      const id = selector.startsWith("#") ? selector.slice(1) : selector;
+      if (!elements[id]) elements[id] = mkEl(id);
+      return elements[id];
+    },
+    getElementById(id) { return this.querySelector(`#${id}`); },
+    createElement() { return mkEl(); }, addEventListener() {}, body: mkEl("body"), visibilityState: "visible",
+  };
+  const cachesStub = {
+    async match() {}, async open() { return { match: async () => undefined, put: async () => {}, addAll: async () => {} }; }, async keys() { return []; },
+  };
+  const windowStub = {
+    matchMedia() { return { matches: false, addEventListener() {}, addListener() {} }; },
+    addEventListener() {}, removeEventListener() {}, setInterval() { return 0; }, clearInterval() {},
+    setTimeout() { return 0; }, clearTimeout() {}, requestAnimationFrame() { return 0; }, cancelAnimationFrame() {},
+    devicePixelRatio: 3, screen: { width: 1206, height: 2622 },
+    location: { href: "https://example.github.io/emotion/", reload() {} }, caches: cachesStub, MPVision: null,
+  };
+  windowStub.window = windowStub;
+  const navigatorStub = {
+    userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", onLine: true, language: "zh-TW", standalone: false,
+    serviceWorker: { register: async () => ({ active: {} }), getRegistration: async () => ({ active: {} }) },
+    mediaDevices: { enumerateDevices: async () => [], getUserMedia: async () => ({}) },
+  };
+  const storage = {
+    _data: {}, getItem(key) { return key in this._data ? this._data[key] : null; },
+    setItem(key, value) { this._data[key] = String(value); }, removeItem(key) { delete this._data[key]; },
+  };
+  const sandbox = {
+    console, window: windowStub, document: documentStub, navigator: navigatorStub, caches: cachesStub, localStorage: storage,
+    performance: { now: () => Date.now() }, requestAnimationFrame: windowStub.requestAnimationFrame,
+    cancelAnimationFrame: windowStub.cancelAnimationFrame, setInterval: windowStub.setInterval,
+    clearInterval: windowStub.clearInterval, setTimeout: windowStub.setTimeout, clearTimeout: windowStub.clearTimeout,
+    matchMedia: windowStub.matchMedia, URL, Blob: class { constructor() {} }, Event: class { constructor(type) { this.type = type; } },
+    fetch: async () => ({ ok: true, clone: () => ({}) }),
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.self = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(appSource, sandbox, { filename: "app.js" });
+  return sandbox.window.__emotionAppTestHooks;
+}
+
+const productionHooks = loadProductionHooks();
+
+function makeTemporalContainer(hooks) {
+  return {
+    blendshapeHistory: [{ atMs: -1, value: { _neutral: 1 } }],
+    emotionHistory: [{ atMs: -1, value: { neutral: 1 } }],
+    calibrationMouthHistory: [{ atMs: -1, value: { jawOpen: 0 } }],
+    emotionStabilizer: { ...hooks.createEmotionStabilityState(), history: [{ atMs: -1, value: { key: "neutral" } }] },
+  };
+}
+
+function historiesEmpty(container) {
+  return container.blendshapeHistory.length === 0
+    && container.emotionHistory.length === 0
+    && container.calibrationMouthHistory.length === 0
+    && container.emotionStabilizer.history.length === 0;
+}
+
+function baseScenarioResult(scenario) {
+  return {
+    id: scenario.id,
+    evaluationStatus: scenario.evaluationStatus,
+    expectedOutcome: scenario.expectedOutcome,
+    expectedEmotion: scenario.expectedEmotion,
+    predictedEmotion: null,
+    scenarioStartAtMs: scenario.frames[0]?.atMs ?? 0,
+    firstStableAtMs: null,
+    emotionSwitchCount: 0,
+    faceLostCount: 0,
+    reacquireLatenciesMs: [],
+    inferenceSamplesMs: scenario.frames.map((frame) => frame.inferenceMs).filter(Number.isFinite),
+    fps: scenario.fps,
+  };
+}
+
+function runClassificationScenario(hooks, scenario) {
+  hooks.resetDetectionStateForTest();
+  hooks.setBaselineForTest(null);
+  hooks.setBlendshapeBaselineForTest(null);
+  const context = { blendshapeHistory: [], emotionHistory: [], stabilizer: hooks.createEmotionStabilityState() };
+  const result = baseScenarioResult(scenario);
+  let stableKey = null;
+  let mouthOnlyActive = false;
+  let mouthGuardBlocked = false;
+  const stableDecisions = [];
+  for (const frame of scenario.frames) {
+    const quality = hooks.evaluateCalibrationQuality({ ...frame.quality, faceCount: 1 });
+    if (!quality.accepted) continue;
+    hooks.pushBlendshapeHistory(context.blendshapeHistory, frame.blendshapes, frame.atMs, 400);
+    const medianBlendshapes = hooks.medianFilterBlendshapes(context.blendshapeHistory, frame.atMs, 400);
+    const rawScores = hooks.normalizeRawScores(hooks.blendshapesToExpressions(medianBlendshapes));
+    const smoothedRaw = hooks.smoothRawScores(rawScores, 1, frame.atMs);
+    const rawPercentages = hooks.toRoundedPercentages(smoothedRaw, hooks.RAW_EMOTIONS);
+    const calibration = hooks.calibrateEmotion(smoothedRaw, rawPercentages, { trust: 1, multipleFaces: false, isSideFace: false });
+    const mouthOnly = hooks.computeMouthOnlyActivation(context.blendshapeHistory, frame.atMs, 400);
+    const guard = hooks.applyMouthOnlyGuard(calibration.decision, mouthOnly, context.stabilizer.currentDecision);
+    mouthOnlyActive ||= mouthOnly.active;
+    mouthGuardBlocked ||= guard.blocked;
+    if (guard.blocked) hooks.pruneTemporalHistory(context.emotionHistory, frame.atMs, 400);
+    else hooks.pushEmotionHistory(context.emotionHistory, calibration.primaryScores, frame.atMs, 400);
+    const primaryScores = hooks.medianFilterScores(context.emotionHistory, frame.atMs, 400) || calibration.primaryScores;
+    const scorePercentages = Object.fromEntries(Object.entries(primaryScores).map(([key, value]) => [
+      key, Math.round(Math.max(0, Math.min(1, Number(value) || 0)) * 100),
+    ]));
+    const step = hooks.advanceEmotionStability(context.stabilizer, {
+      candidate: guard.decision, scores: scorePercentages, now: frame.atMs, allowUpdate: !guard.blocked,
+    });
+    context.stabilizer = step.stabilizer;
+    const nextKey = step.decision?.key ?? null;
+    if (nextKey && nextKey !== stableKey) {
+      if (stableKey !== null) result.emotionSwitchCount += 1;
+      stableKey = nextKey;
+      stableDecisions.push(nextKey);
+      if (nextKey === scenario.expectedEmotion && result.firstStableAtMs == null) result.firstStableAtMs = frame.atMs;
+    }
+  }
+  result.predictedEmotion = context.stabilizer.currentDecision?.key ?? "uncertain";
+  result.temporalEntryCount = context.blendshapeHistory.length + context.emotionHistory.length + context.stabilizer.history.length;
+  result.mouthOnlyActive = mouthOnlyActive;
+  result.mouthGuardBlocked = mouthGuardBlocked;
+  result.stableDecisions = stableDecisions;
+  return result;
+}
+
+function runQualityScenario(hooks, scenario) {
+  const result = baseScenarioResult(scenario);
+  const context = { blendshapeHistory: [], emotionHistory: [], stabilizer: hooks.createEmotionStabilityState() };
+  let blocked = true;
+  for (const frame of scenario.frames) {
+    const quality = hooks.evaluateCalibrationQuality({ ...frame.quality, faceCount: 1 });
+    blocked &&= !quality.accepted;
+    if (quality.accepted) {
+      hooks.pushBlendshapeHistory(context.blendshapeHistory, frame.blendshapes, frame.atMs, 400);
+      hooks.pushEmotionHistory(context.emotionHistory, { neutral: 1 }, frame.atMs, 400);
+    }
+  }
+  result.qualityBlocked = blocked;
+  result.temporalEntryCount = context.blendshapeHistory.length + context.emotionHistory.length + context.stabilizer.history.length;
+  return result;
+}
+
+function runTransitionScenario(hooks, scenario) {
+  const result = baseScenarioResult(scenario);
+  let stabilizer = hooks.createReacquireStabilizer();
+  let temporal = makeTemporalContainer(hooks);
+  let lostAtMs = null;
+  let historyClearedAfterLost = false;
+  let historyClearedAfterReacquire = false;
+  for (const frame of scenario.frames) {
+    const step = hooks.advanceReacquireState(stabilizer, {
+      facePresent: frame.facePresent, landmarksStable: frame.landmarksStable,
+    });
+    stabilizer = step.stabilizer;
+    if (step.faceLostTransition) {
+      result.faceLostCount += 1;
+      lostAtMs = frame.atMs;
+      hooks.clearTemporalHistories(temporal);
+      historyClearedAfterLost = historiesEmpty(temporal);
+      if (scenario.id === "face-reacquire") temporal = makeTemporalContainer(hooks);
+    }
+    if (step.reacquireTransition) {
+      hooks.clearTemporalHistories(temporal);
+      historyClearedAfterReacquire = historiesEmpty(temporal);
+    }
+    if (step.allowEmotionUpdate && lostAtMs != null && frame.atMs > lostAtMs) {
+      result.reacquireLatenciesMs.push(frame.atMs - lostAtMs);
+      lostAtMs = null;
+    }
+  }
+  result.historyClearedAfterLost = historyClearedAfterLost;
+  result.historyClearedAfterReacquire = historyClearedAfterReacquire;
+  result.reacquired = scenario.id === "face-reacquire" && stabilizer.phase === hooks.REACQUIRE_STATES.stable;
+  return result;
+}
+
+function runUnifiedBenchmark(fixture) {
+  validateBenchmarkFixture(fixture);
+  const scenarioResults = fixture.scenarios.map((scenario) => {
+    if (scenario.evaluationStatus === "NOT_EVALUATED_VOICE_PIPELINE") return baseScenarioResult(scenario);
+    if (scenario.category === "classification") return runClassificationScenario(productionHooks, scenario);
+    if (scenario.category === "quality") return runQualityScenario(productionHooks, scenario);
+    return runTransitionScenario(productionHooks, scenario);
+  });
+  return { scenarioResults, metrics: computeBenchmarkMetrics(fixture, scenarioResults) };
+}
+
+const unifiedFixture = JSON.parse(fs.readFileSync(new URL("./fixtures/unified-regression-benchmark.json", import.meta.url), "utf8"));
+const unifiedRun = runUnifiedBenchmark(unifiedFixture);
+const unifiedResults = Object.fromEntries(unifiedRun.scenarioResults.map((result) => [result.id, result]));
+test("loads the immutable 26-scenario unified fixture", () => {
+  assert.equal(validateBenchmarkFixture(unifiedFixture), true);
+  assert.deepEqual(unifiedFixture.scenarios.map((scenario) => scenario.id), EXPECTED_IDS);
+});
+
+test("runs every supported scenario through production hooks without mutating the fixture", () => {
+  const before = JSON.stringify(unifiedFixture);
+  assert.equal(unifiedRun.scenarioResults.length, 26);
+  assert.equal(JSON.stringify(unifiedFixture), before);
+});
+
+test("keeps unsupported Voice cases visible without fabricated predictions", () => {
+  assert.equal(unifiedRun.metrics.totalScenarioCount, 26);
+  assert.equal(unifiedRun.metrics.evaluatedScenarioCount, 24);
+  assert.equal(unifiedRun.metrics.unsupportedScenarioCount, 2);
+  assert.equal(unifiedRun.metrics.classificationEligibleCount, 15);
+  for (const id of ["background-noise", "face-voice-conflict"]) {
+    assert.equal(unifiedResults[id].evaluationStatus, "NOT_EVALUATED_VOICE_PIPELINE");
+    assert.equal(unifiedResults[id].predictedEmotion, null);
+    assert.deepEqual(unifiedResults[id].inferenceSamplesMs, []);
+  }
+});
+
+test("blocks every severe quality scenario before temporal history", () => {
+  const ids = ["side-left", "side-right", "low-light", "backlight", "blur-camera-movement", "mouth-occlusion", "eye-occlusion"];
+  for (const id of ids) {
+    assert.equal(unifiedResults[id].qualityBlocked, true, id);
+    assert.equal(unifiedResults[id].temporalEntryCount, 0, id);
+  }
+});
+
+test("mouth-only activation never switches the reliable neutral state to Happy or Sad", () => {
+  const result = unifiedResults["mouth-movement-only"];
+  assert.equal(result.mouthOnlyActive, true);
+  assert.equal(result.stableDecisions.includes("happy"), false);
+  assert.equal(result.stableDecisions.includes("sad"), false);
+  assert.equal(result.predictedEmotion, "neutral");
+});
+
+test("clears histories on Face Lost and Re-acquire and measures completion latency", () => {
+  assert.equal(unifiedResults["face-lost"].historyClearedAfterLost, true);
+  assert.equal(unifiedResults["face-reacquire"].historyClearedAfterLost, true);
+  assert.equal(unifiedResults["face-reacquire"].historyClearedAfterReacquire, true);
+  assert.equal(unifiedResults["face-reacquire"].reacquired, true);
+  assert.deepEqual(unifiedResults["face-reacquire"].reacquireLatenciesMs, [1200]);
+  assert.equal(unifiedRun.metrics.faceLostCount, 2);
+  assert.equal(unifiedRun.metrics.reacquireLatencyLastMs, 1200);
+});
+
+test("emits complete four-class and temporal/performance metrics", () => {
+  assert.deepEqual(Object.keys(unifiedRun.metrics.confusionMatrix), ["neutral", "happy", "angry", "sad"]);
+  assert.deepEqual(Object.keys(unifiedRun.metrics.perClass), ["neutral", "happy", "angry", "sad"]);
+  for (const key of ["macroF1", "decisionCoverage", "uncertainRate", "inferenceMeanMs", "inferenceP95Ms", "fpsMean"]) {
+    assert.equal(Number.isFinite(unifiedRun.metrics[key]), true, key);
+  }
+});
+
 console.log(`✅ 全部 ${passed} 項 Unified Benchmark 契約測試通過。`);
+console.log(`UNIFIED_BENCHMARK_METRICS ${JSON.stringify(unifiedRun.metrics)}`);

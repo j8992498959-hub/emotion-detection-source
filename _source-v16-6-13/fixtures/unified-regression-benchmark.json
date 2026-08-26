@@ -1,0 +1,233 @@
+{
+  "schemaVersion": 1,
+  "benchmarkId": "emotion-unified-regression-v1",
+  "description": "Synthetic timestamp/blendshape/quality benchmark with no media or landmark coordinates.",
+  "classes": ["neutral", "happy", "angry", "sad"],
+  "scenarios": [
+    {
+      "id": "neutral", "category": "classification", "expectedEmotion": "neutral", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
+      "frames": [
+        {"atMs":0,"blendshapes":{"_neutral":0.96},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":18},
+        {"atMs":100,"blendshapes":{"_neutral":0.95},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19},
+        {"atMs":200,"blendshapes":{"_neutral":0.97},"quality":{"qualityScore":0.95,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":300,"blendshapes":{"_neutral":0.96},"quality":{"qualityScore":0.95,"qualityFlags":[]},"inferenceMs":19},
+        {"atMs":400,"blendshapes":{"_neutral":0.95},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":18},
+        {"atMs":500,"blendshapes":{"_neutral":0.97},"quality":{"qualityScore":0.95,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":600,"blendshapes":{"_neutral":0.96},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19},
+        {"atMs":700,"blendshapes":{"_neutral":0.95},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":18}
+      ]
+    },
+    {
+      "id": "happy", "category": "classification", "expectedEmotion": "happy", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
+      "frames": [
+        {"atMs":0,"blendshapes":{"mouthSmileLeft":0.82,"mouthSmileRight":0.84,"cheekSquintLeft":0.66,"cheekSquintRight":0.68},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":100,"blendshapes":{"mouthSmileLeft":0.84,"mouthSmileRight":0.82,"cheekSquintLeft":0.68,"cheekSquintRight":0.66},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":22},
+        {"atMs":200,"blendshapes":{"mouthSmileLeft":0.83,"mouthSmileRight":0.85,"cheekSquintLeft":0.67,"cheekSquintRight":0.69},"quality":{"qualityScore":0.95,"qualityFlags":[]},"inferenceMs":23},
+        {"atMs":300,"blendshapes":{"mouthSmileLeft":0.85,"mouthSmileRight":0.83,"cheekSquintLeft":0.69,"cheekSquintRight":0.67},"quality":{"qualityScore":0.95,"qualityFlags":[]},"inferenceMs":22},
+        {"atMs":400,"blendshapes":{"mouthSmileLeft":0.84,"mouthSmileRight":0.86,"cheekSquintLeft":0.68,"cheekSquintRight":0.7},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":500,"blendshapes":{"mouthSmileLeft":0.86,"mouthSmileRight":0.84,"cheekSquintLeft":0.7,"cheekSquintRight":0.68},"quality":{"qualityScore":0.95,"qualityFlags":[]},"inferenceMs":23},
+        {"atMs":600,"blendshapes":{"mouthSmileLeft":0.85,"mouthSmileRight":0.87,"cheekSquintLeft":0.69,"cheekSquintRight":0.71},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":22},
+        {"atMs":700,"blendshapes":{"mouthSmileLeft":0.87,"mouthSmileRight":0.85,"cheekSquintLeft":0.71,"cheekSquintRight":0.69},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21}
+      ]
+    },
+    {
+      "id": "angry", "category": "classification", "expectedEmotion": "angry", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
+      "frames": [
+        {"atMs":0,"blendshapes":{"browDownLeft":0.82,"browDownRight":0.84,"mouthPressLeft":0.62,"mouthPressRight":0.6,"noseSneerLeft":0.5,"noseSneerRight":0.48},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":24},
+        {"atMs":100,"blendshapes":{"browDownLeft":0.84,"browDownRight":0.82,"mouthPressLeft":0.6,"mouthPressRight":0.62,"noseSneerLeft":0.48,"noseSneerRight":0.5},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":25},
+        {"atMs":200,"blendshapes":{"browDownLeft":0.83,"browDownRight":0.85,"mouthPressLeft":0.63,"mouthPressRight":0.61,"noseSneerLeft":0.51,"noseSneerRight":0.49},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":24},
+        {"atMs":300,"blendshapes":{"browDownLeft":0.85,"browDownRight":0.83,"mouthPressLeft":0.61,"mouthPressRight":0.63,"noseSneerLeft":0.49,"noseSneerRight":0.51},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":26},
+        {"atMs":400,"blendshapes":{"browDownLeft":0.84,"browDownRight":0.86,"mouthPressLeft":0.64,"mouthPressRight":0.62,"noseSneerLeft":0.52,"noseSneerRight":0.5},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":25},
+        {"atMs":500,"blendshapes":{"browDownLeft":0.86,"browDownRight":0.84,"mouthPressLeft":0.62,"mouthPressRight":0.64,"noseSneerLeft":0.5,"noseSneerRight":0.52},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":24},
+        {"atMs":600,"blendshapes":{"browDownLeft":0.85,"browDownRight":0.87,"mouthPressLeft":0.65,"mouthPressRight":0.63,"noseSneerLeft":0.53,"noseSneerRight":0.51},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":25},
+        {"atMs":700,"blendshapes":{"browDownLeft":0.87,"browDownRight":0.85,"mouthPressLeft":0.63,"mouthPressRight":0.65,"noseSneerLeft":0.51,"noseSneerRight":0.53},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":24}
+      ]
+    },
+    {
+      "id": "sad", "category": "classification", "expectedEmotion": "sad", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
+      "frames": [
+        {"atMs":0,"blendshapes":{"browInnerUp":0.84,"mouthFrownLeft":0.72,"mouthFrownRight":0.74,"mouthLowerDownLeft":0.56,"mouthLowerDownRight":0.58},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":22},
+        {"atMs":100,"blendshapes":{"browInnerUp":0.86,"mouthFrownLeft":0.74,"mouthFrownRight":0.72,"mouthLowerDownLeft":0.58,"mouthLowerDownRight":0.56},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":23},
+        {"atMs":200,"blendshapes":{"browInnerUp":0.85,"mouthFrownLeft":0.73,"mouthFrownRight":0.75,"mouthLowerDownLeft":0.57,"mouthLowerDownRight":0.59},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":24},
+        {"atMs":300,"blendshapes":{"browInnerUp":0.87,"mouthFrownLeft":0.75,"mouthFrownRight":0.73,"mouthLowerDownLeft":0.59,"mouthLowerDownRight":0.57},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":23},
+        {"atMs":400,"blendshapes":{"browInnerUp":0.86,"mouthFrownLeft":0.74,"mouthFrownRight":0.76,"mouthLowerDownLeft":0.58,"mouthLowerDownRight":0.6},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":22},
+        {"atMs":500,"blendshapes":{"browInnerUp":0.88,"mouthFrownLeft":0.76,"mouthFrownRight":0.74,"mouthLowerDownLeft":0.6,"mouthLowerDownRight":0.58},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":24},
+        {"atMs":600,"blendshapes":{"browInnerUp":0.87,"mouthFrownLeft":0.75,"mouthFrownRight":0.77,"mouthLowerDownLeft":0.59,"mouthLowerDownRight":0.61},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":23},
+        {"atMs":700,"blendshapes":{"browInnerUp":0.89,"mouthFrownLeft":0.77,"mouthFrownRight":0.75,"mouthLowerDownLeft":0.61,"mouthLowerDownRight":0.59},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":22}
+      ]
+    },
+    {
+      "id": "neutral-speaking", "category": "classification", "expectedEmotion": "neutral", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
+      "frames": [
+        {"atMs":0,"blendshapes":{"_neutral":0.82,"jawOpen":0.08,"mouthLowerDownLeft":0.08,"mouthLowerDownRight":0.08,"mouthPucker":0.06},"quality":{"qualityScore":0.92,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":100,"blendshapes":{"_neutral":0.7,"jawOpen":0.68,"mouthLowerDownLeft":0.42,"mouthLowerDownRight":0.4,"mouthPucker":0.34},"quality":{"qualityScore":0.92,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":200,"blendshapes":{"_neutral":0.8,"jawOpen":0.12,"mouthLowerDownLeft":0.1,"mouthLowerDownRight":0.11,"mouthPucker":0.08},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":22},
+        {"atMs":300,"blendshapes":{"_neutral":0.68,"jawOpen":0.72,"mouthLowerDownLeft":0.45,"mouthLowerDownRight":0.43,"mouthPucker":0.38},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":400,"blendshapes":{"_neutral":0.81,"jawOpen":0.1,"mouthLowerDownLeft":0.09,"mouthLowerDownRight":0.1,"mouthPucker":0.07},"quality":{"qualityScore":0.92,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":500,"blendshapes":{"_neutral":0.69,"jawOpen":0.66,"mouthLowerDownLeft":0.4,"mouthLowerDownRight":0.42,"mouthPucker":0.32},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":22},
+        {"atMs":600,"blendshapes":{"_neutral":0.82,"jawOpen":0.09,"mouthLowerDownLeft":0.08,"mouthLowerDownRight":0.09,"mouthPucker":0.06},"quality":{"qualityScore":0.92,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":700,"blendshapes":{"_neutral":0.7,"jawOpen":0.7,"mouthLowerDownLeft":0.44,"mouthLowerDownRight":0.41,"mouthPucker":0.36},"quality":{"qualityScore":0.92,"qualityFlags":[]},"inferenceMs":20}
+      ]
+    },
+    {
+      "id": "happy-speaking", "category": "classification", "expectedEmotion": "happy", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
+      "frames": [
+        {"atMs":0,"blendshapes":{"mouthSmileLeft":0.86,"mouthSmileRight":0.88,"cheekSquintLeft":0.72,"cheekSquintRight":0.74,"jawOpen":0.08},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":23},
+        {"atMs":100,"blendshapes":{"mouthSmileLeft":0.88,"mouthSmileRight":0.86,"cheekSquintLeft":0.74,"cheekSquintRight":0.72,"jawOpen":0.52},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":25},
+        {"atMs":200,"blendshapes":{"mouthSmileLeft":0.87,"mouthSmileRight":0.89,"cheekSquintLeft":0.73,"cheekSquintRight":0.75,"jawOpen":0.1},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":24},
+        {"atMs":300,"blendshapes":{"mouthSmileLeft":0.89,"mouthSmileRight":0.87,"cheekSquintLeft":0.75,"cheekSquintRight":0.73,"jawOpen":0.56},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":25},
+        {"atMs":400,"blendshapes":{"mouthSmileLeft":0.88,"mouthSmileRight":0.9,"cheekSquintLeft":0.74,"cheekSquintRight":0.76,"jawOpen":0.09},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":23},
+        {"atMs":500,"blendshapes":{"mouthSmileLeft":0.9,"mouthSmileRight":0.88,"cheekSquintLeft":0.76,"cheekSquintRight":0.74,"jawOpen":0.54},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":24},
+        {"atMs":600,"blendshapes":{"mouthSmileLeft":0.89,"mouthSmileRight":0.91,"cheekSquintLeft":0.75,"cheekSquintRight":0.77,"jawOpen":0.11},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":25},
+        {"atMs":700,"blendshapes":{"mouthSmileLeft":0.91,"mouthSmileRight":0.89,"cheekSquintLeft":0.77,"cheekSquintRight":0.75,"jawOpen":0.58},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":23}
+      ]
+    },
+    {
+      "id": "angry-speaking", "category": "classification", "expectedEmotion": "angry", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
+      "frames": [
+        {"atMs":0,"blendshapes":{"browDownLeft":0.84,"browDownRight":0.86,"mouthPressLeft":0.64,"mouthPressRight":0.62,"noseSneerLeft":0.5,"noseSneerRight":0.52,"jawOpen":0.08},"quality":{"qualityScore":0.92,"qualityFlags":[]},"inferenceMs":25},
+        {"atMs":100,"blendshapes":{"browDownLeft":0.86,"browDownRight":0.84,"mouthPressLeft":0.62,"mouthPressRight":0.64,"noseSneerLeft":0.52,"noseSneerRight":0.5,"jawOpen":0.5},"quality":{"qualityScore":0.92,"qualityFlags":[]},"inferenceMs":26},
+        {"atMs":200,"blendshapes":{"browDownLeft":0.85,"browDownRight":0.87,"mouthPressLeft":0.65,"mouthPressRight":0.63,"noseSneerLeft":0.51,"noseSneerRight":0.53,"jawOpen":0.1},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":25},
+        {"atMs":300,"blendshapes":{"browDownLeft":0.87,"browDownRight":0.85,"mouthPressLeft":0.63,"mouthPressRight":0.65,"noseSneerLeft":0.53,"noseSneerRight":0.51,"jawOpen":0.54},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":27},
+        {"atMs":400,"blendshapes":{"browDownLeft":0.86,"browDownRight":0.88,"mouthPressLeft":0.66,"mouthPressRight":0.64,"noseSneerLeft":0.52,"noseSneerRight":0.54,"jawOpen":0.09},"quality":{"qualityScore":0.92,"qualityFlags":[]},"inferenceMs":26},
+        {"atMs":500,"blendshapes":{"browDownLeft":0.88,"browDownRight":0.86,"mouthPressLeft":0.64,"mouthPressRight":0.66,"noseSneerLeft":0.54,"noseSneerRight":0.52,"jawOpen":0.52},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":25},
+        {"atMs":600,"blendshapes":{"browDownLeft":0.87,"browDownRight":0.89,"mouthPressLeft":0.67,"mouthPressRight":0.65,"noseSneerLeft":0.53,"noseSneerRight":0.55,"jawOpen":0.11},"quality":{"qualityScore":0.92,"qualityFlags":[]},"inferenceMs":26},
+        {"atMs":700,"blendshapes":{"browDownLeft":0.89,"browDownRight":0.87,"mouthPressLeft":0.65,"mouthPressRight":0.67,"noseSneerLeft":0.55,"noseSneerRight":0.53,"jawOpen":0.56},"quality":{"qualityScore":0.92,"qualityFlags":[]},"inferenceMs":25}
+      ]
+    },
+    {
+      "id": "sad-speaking", "category": "classification", "expectedEmotion": "sad", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
+      "frames": [
+        {"atMs":0,"blendshapes":{"browInnerUp":0.86,"mouthFrownLeft":0.74,"mouthFrownRight":0.76,"mouthLowerDownLeft":0.58,"mouthLowerDownRight":0.6,"jawOpen":0.08},"quality":{"qualityScore":0.92,"qualityFlags":[]},"inferenceMs":23},
+        {"atMs":100,"blendshapes":{"browInnerUp":0.88,"mouthFrownLeft":0.76,"mouthFrownRight":0.74,"mouthLowerDownLeft":0.6,"mouthLowerDownRight":0.58,"jawOpen":0.5},"quality":{"qualityScore":0.92,"qualityFlags":[]},"inferenceMs":25},
+        {"atMs":200,"blendshapes":{"browInnerUp":0.87,"mouthFrownLeft":0.75,"mouthFrownRight":0.77,"mouthLowerDownLeft":0.59,"mouthLowerDownRight":0.61,"jawOpen":0.1},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":24},
+        {"atMs":300,"blendshapes":{"browInnerUp":0.89,"mouthFrownLeft":0.77,"mouthFrownRight":0.75,"mouthLowerDownLeft":0.61,"mouthLowerDownRight":0.59,"jawOpen":0.54},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":25},
+        {"atMs":400,"blendshapes":{"browInnerUp":0.88,"mouthFrownLeft":0.76,"mouthFrownRight":0.78,"mouthLowerDownLeft":0.6,"mouthLowerDownRight":0.62,"jawOpen":0.09},"quality":{"qualityScore":0.92,"qualityFlags":[]},"inferenceMs":23},
+        {"atMs":500,"blendshapes":{"browInnerUp":0.9,"mouthFrownLeft":0.78,"mouthFrownRight":0.76,"mouthLowerDownLeft":0.62,"mouthLowerDownRight":0.6,"jawOpen":0.52},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":24},
+        {"atMs":600,"blendshapes":{"browInnerUp":0.89,"mouthFrownLeft":0.77,"mouthFrownRight":0.79,"mouthLowerDownLeft":0.61,"mouthLowerDownRight":0.63,"jawOpen":0.11},"quality":{"qualityScore":0.92,"qualityFlags":[]},"inferenceMs":25},
+        {"atMs":700,"blendshapes":{"browInnerUp":0.91,"mouthFrownLeft":0.79,"mouthFrownRight":0.77,"mouthLowerDownLeft":0.63,"mouthLowerDownRight":0.61,"jawOpen":0.56},"quality":{"qualityScore":0.92,"qualityFlags":[]},"inferenceMs":23}
+      ]
+    },
+    {
+      "id": "subtle-smile", "category": "classification", "expectedEmotion": "happy", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
+      "frames": [
+        {"atMs":0,"blendshapes":{"mouthSmileLeft":0.68,"mouthSmileRight":0.7,"cheekSquintLeft":0.46,"cheekSquintRight":0.48},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":100,"blendshapes":{"mouthSmileLeft":0.7,"mouthSmileRight":0.68,"cheekSquintLeft":0.48,"cheekSquintRight":0.46},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":200,"blendshapes":{"mouthSmileLeft":0.69,"mouthSmileRight":0.71,"cheekSquintLeft":0.47,"cheekSquintRight":0.49},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":22},
+        {"atMs":300,"blendshapes":{"mouthSmileLeft":0.71,"mouthSmileRight":0.69,"cheekSquintLeft":0.49,"cheekSquintRight":0.47},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":400,"blendshapes":{"mouthSmileLeft":0.7,"mouthSmileRight":0.72,"cheekSquintLeft":0.48,"cheekSquintRight":0.5},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":500,"blendshapes":{"mouthSmileLeft":0.72,"mouthSmileRight":0.7,"cheekSquintLeft":0.5,"cheekSquintRight":0.48},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":22},
+        {"atMs":600,"blendshapes":{"mouthSmileLeft":0.71,"mouthSmileRight":0.73,"cheekSquintLeft":0.49,"cheekSquintRight":0.51},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":700,"blendshapes":{"mouthSmileLeft":0.73,"mouthSmileRight":0.71,"cheekSquintLeft":0.51,"cheekSquintRight":0.49},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20}
+      ]
+    },
+    {
+      "id": "slow-smile", "category": "classification", "expectedEmotion": "happy", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
+      "frames": [
+        {"atMs":0,"blendshapes":{"_neutral":0.92,"mouthSmileLeft":0.12,"mouthSmileRight":0.12},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":100,"blendshapes":{"_neutral":0.86,"mouthSmileLeft":0.24,"mouthSmileRight":0.25,"cheekSquintLeft":0.12,"cheekSquintRight":0.12},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":200,"blendshapes":{"_neutral":0.72,"mouthSmileLeft":0.42,"mouthSmileRight":0.44,"cheekSquintLeft":0.24,"cheekSquintRight":0.25},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":22},
+        {"atMs":300,"blendshapes":{"_neutral":0.5,"mouthSmileLeft":0.62,"mouthSmileRight":0.64,"cheekSquintLeft":0.4,"cheekSquintRight":0.42},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":400,"blendshapes":{"mouthSmileLeft":0.8,"mouthSmileRight":0.82,"cheekSquintLeft":0.62,"cheekSquintRight":0.64},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":500,"blendshapes":{"mouthSmileLeft":0.82,"mouthSmileRight":0.8,"cheekSquintLeft":0.64,"cheekSquintRight":0.62},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":22},
+        {"atMs":600,"blendshapes":{"mouthSmileLeft":0.83,"mouthSmileRight":0.85,"cheekSquintLeft":0.65,"cheekSquintRight":0.67},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":700,"blendshapes":{"mouthSmileLeft":0.85,"mouthSmileRight":0.83,"cheekSquintLeft":0.67,"cheekSquintRight":0.65},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":800,"blendshapes":{"mouthSmileLeft":0.84,"mouthSmileRight":0.86,"cheekSquintLeft":0.66,"cheekSquintRight":0.68},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":900,"blendshapes":{"mouthSmileLeft":0.86,"mouthSmileRight":0.84,"cheekSquintLeft":0.68,"cheekSquintRight":0.66},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20}
+      ]
+    },
+    {
+      "id": "rapid-smile", "category": "classification", "expectedEmotion": "happy", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
+      "frames": [
+        {"atMs":0,"blendshapes":{"_neutral":0.94},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":100,"blendshapes":{"_neutral":0.92},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":200,"blendshapes":{"mouthSmileLeft":0.86,"mouthSmileRight":0.88,"cheekSquintLeft":0.7,"cheekSquintRight":0.72},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":22},
+        {"atMs":300,"blendshapes":{"mouthSmileLeft":0.88,"mouthSmileRight":0.86,"cheekSquintLeft":0.72,"cheekSquintRight":0.7},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":400,"blendshapes":{"mouthSmileLeft":0.87,"mouthSmileRight":0.89,"cheekSquintLeft":0.71,"cheekSquintRight":0.73},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":500,"blendshapes":{"mouthSmileLeft":0.89,"mouthSmileRight":0.87,"cheekSquintLeft":0.73,"cheekSquintRight":0.71},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":22},
+        {"atMs":600,"blendshapes":{"mouthSmileLeft":0.88,"mouthSmileRight":0.9,"cheekSquintLeft":0.72,"cheekSquintRight":0.74},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":700,"blendshapes":{"mouthSmileLeft":0.9,"mouthSmileRight":0.88,"cheekSquintLeft":0.74,"cheekSquintRight":0.72},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":800,"blendshapes":{"mouthSmileLeft":0.89,"mouthSmileRight":0.91,"cheekSquintLeft":0.73,"cheekSquintRight":0.75},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21}
+      ]
+    },
+    {
+      "id": "mouth-movement-only", "category": "classification", "expectedEmotion": "neutral", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
+      "frames": [
+        {"atMs":0,"blendshapes":{"_neutral":0.94,"jawOpen":0.08},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":100,"blendshapes":{"_neutral":0.94,"jawOpen":0.09},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":200,"blendshapes":{"_neutral":0.94,"jawOpen":0.08},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":22},
+        {"atMs":300,"blendshapes":{"_neutral":0.94,"jawOpen":0.09},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":400,"blendshapes":{"_neutral":0.94,"jawOpen":0.08},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":500,"blendshapes":{"_neutral":0.72,"jawOpen":0.7,"mouthLowerDownLeft":0.45,"mouthLowerDownRight":0.43,"mouthPucker":0.36},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":22},
+        {"atMs":600,"blendshapes":{"_neutral":0.84,"jawOpen":0.12,"mouthLowerDownLeft":0.1,"mouthLowerDownRight":0.11,"mouthPucker":0.08},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":700,"blendshapes":{"_neutral":0.7,"jawOpen":0.68,"mouthLowerDownLeft":0.42,"mouthLowerDownRight":0.44,"mouthPucker":0.34},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":800,"blendshapes":{"_neutral":0.85,"jawOpen":0.1,"mouthLowerDownLeft":0.09,"mouthLowerDownRight":0.1,"mouthPucker":0.07},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":900,"blendshapes":{"_neutral":0.71,"jawOpen":0.72,"mouthLowerDownLeft":0.46,"mouthLowerDownRight":0.44,"mouthPucker":0.38},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":1000,"blendshapes":{"_neutral":0.84,"jawOpen":0.11,"mouthLowerDownLeft":0.1,"mouthLowerDownRight":0.09,"mouthPucker":0.08},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":22},
+        {"atMs":1100,"blendshapes":{"_neutral":0.7,"jawOpen":0.69,"mouthLowerDownLeft":0.43,"mouthLowerDownRight":0.45,"mouthPucker":0.35},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":21}
+      ]
+    },
+    {
+      "id": "brow-movement-only", "category": "classification", "expectedEmotion": "neutral", "expectedOutcome": "uncertain", "evaluationStatus": "EVALUATED", "fps": 10,
+      "frames": [
+        {"atMs":0,"blendshapes":{"_neutral":0.82,"browInnerUp":0.18},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19},
+        {"atMs":100,"blendshapes":{"_neutral":0.72,"browInnerUp":0.46},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":200,"blendshapes":{"_neutral":0.84,"browInnerUp":0.2},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":300,"blendshapes":{"_neutral":0.71,"browInnerUp":0.48},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":400,"blendshapes":{"_neutral":0.83,"browInnerUp":0.19},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19},
+        {"atMs":500,"blendshapes":{"_neutral":0.73,"browInnerUp":0.45},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":600,"blendshapes":{"_neutral":0.84,"browInnerUp":0.2},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":700,"blendshapes":{"_neutral":0.72,"browInnerUp":0.47},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19}
+      ]
+    },
+    {
+      "id": "blink", "category": "classification", "expectedEmotion": "neutral", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
+      "frames": [
+        {"atMs":0,"blendshapes":{"_neutral":0.94,"eyeBlinkLeft":0.05,"eyeBlinkRight":0.06},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":18},
+        {"atMs":100,"blendshapes":{"_neutral":0.88,"eyeBlinkLeft":0.92,"eyeBlinkRight":0.9},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19},
+        {"atMs":200,"blendshapes":{"_neutral":0.95,"eyeBlinkLeft":0.04,"eyeBlinkRight":0.05},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":300,"blendshapes":{"_neutral":0.94,"eyeBlinkLeft":0.05,"eyeBlinkRight":0.04},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19},
+        {"atMs":400,"blendshapes":{"_neutral":0.88,"eyeBlinkLeft":0.9,"eyeBlinkRight":0.92},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":18},
+        {"atMs":500,"blendshapes":{"_neutral":0.95,"eyeBlinkLeft":0.04,"eyeBlinkRight":0.05},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":600,"blendshapes":{"_neutral":0.94,"eyeBlinkLeft":0.05,"eyeBlinkRight":0.06},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19},
+        {"atMs":700,"blendshapes":{"_neutral":0.95,"eyeBlinkLeft":0.04,"eyeBlinkRight":0.05},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":18}
+      ]
+    },
+    {"id":"side-left","category":"quality","expectedEmotion":null,"expectedOutcome":"quality-blocked","evaluationStatus":"EVALUATED","fps":10,"frames":[{"atMs":0,"blendshapes":{"_neutral":0.9},"quality":{"qualityScore":0.9,"qualityFlags":["sideFace"]},"inferenceMs":20}]},
+    {"id":"side-right","category":"quality","expectedEmotion":null,"expectedOutcome":"quality-blocked","evaluationStatus":"EVALUATED","fps":10,"frames":[{"atMs":0,"blendshapes":{"_neutral":0.9},"quality":{"qualityScore":0.9,"qualityFlags":["sideFace"]},"inferenceMs":20}]},
+    {
+      "id": "slight-side-movement", "category": "classification", "expectedEmotion": "neutral", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
+      "frames": [
+        {"atMs":0,"blendshapes":{"_neutral":0.9},"quality":{"qualityScore":0.82,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":100,"blendshapes":{"_neutral":0.88},"quality":{"qualityScore":0.8,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":200,"blendshapes":{"_neutral":0.91},"quality":{"qualityScore":0.84,"qualityFlags":[]},"inferenceMs":22},
+        {"atMs":300,"blendshapes":{"_neutral":0.89},"quality":{"qualityScore":0.81,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":400,"blendshapes":{"_neutral":0.9},"quality":{"qualityScore":0.83,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":500,"blendshapes":{"_neutral":0.88},"quality":{"qualityScore":0.8,"qualityFlags":[]},"inferenceMs":22},
+        {"atMs":600,"blendshapes":{"_neutral":0.91},"quality":{"qualityScore":0.84,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":700,"blendshapes":{"_neutral":0.89},"quality":{"qualityScore":0.81,"qualityFlags":[]},"inferenceMs":20}
+      ]
+    },
+    {"id":"low-light","category":"quality","expectedEmotion":null,"expectedOutcome":"quality-blocked","evaluationStatus":"EVALUATED","fps":10,"frames":[{"atMs":0,"blendshapes":{"_neutral":0.9},"quality":{"qualityScore":0.3,"qualityFlags":["dark"]},"inferenceMs":21}]},
+    {"id":"backlight","category":"quality","expectedEmotion":null,"expectedOutcome":"quality-blocked","evaluationStatus":"EVALUATED","fps":10,"frames":[{"atMs":0,"blendshapes":{"_neutral":0.9},"quality":{"qualityScore":0.45,"qualityFlags":["backlit"]},"inferenceMs":22}]},
+    {"id":"blur-camera-movement","category":"quality","expectedEmotion":null,"expectedOutcome":"quality-blocked","evaluationStatus":"EVALUATED","fps":10,"frames":[{"atMs":0,"blendshapes":{"_neutral":0.9},"quality":{"qualityScore":0.5,"qualityFlags":["blurry"]},"inferenceMs":23}]},
+    {"id":"mouth-occlusion","category":"quality","expectedEmotion":null,"expectedOutcome":"quality-blocked","evaluationStatus":"EVALUATED","fps":10,"frames":[{"atMs":0,"blendshapes":{"_neutral":0.9},"quality":{"qualityScore":0.5,"qualityFlags":["landmarkIncomplete","possibleOcclusion"]},"inferenceMs":22}]},
+    {"id":"eye-occlusion","category":"quality","expectedEmotion":null,"expectedOutcome":"quality-blocked","evaluationStatus":"EVALUATED","fps":10,"frames":[{"atMs":0,"blendshapes":{"_neutral":0.9},"quality":{"qualityScore":0.5,"qualityFlags":["landmarkIncomplete","possibleOcclusion"]},"inferenceMs":22}]},
+    {"id":"face-lost","category":"transition","expectedEmotion":null,"expectedOutcome":"face-lost","evaluationStatus":"EVALUATED","fps":10,"frames":[{"atMs":0,"facePresent":false,"inferenceMs":20}]},
+    {
+      "id":"face-reacquire","category":"transition","expectedEmotion":null,"expectedOutcome":"reacquired","evaluationStatus":"EVALUATED","fps":10,
+      "frames":[
+        {"atMs":0,"facePresent":false,"inferenceMs":20},
+        {"atMs":600,"facePresent":true,"landmarksStable":true,"inferenceMs":21},
+        {"atMs":700,"facePresent":true,"landmarksStable":true,"inferenceMs":20},
+        {"atMs":800,"facePresent":true,"landmarksStable":true,"inferenceMs":22},
+        {"atMs":900,"facePresent":true,"landmarksStable":true,"inferenceMs":21},
+        {"atMs":1000,"facePresent":true,"landmarksStable":true,"inferenceMs":20},
+        {"atMs":1100,"facePresent":true,"landmarksStable":true,"inferenceMs":22},
+        {"atMs":1200,"facePresent":true,"landmarksStable":true,"inferenceMs":21}
+      ]
+    },
+    {"id":"background-noise","category":"voice-dependent","expectedEmotion":null,"expectedOutcome":"not-evaluated","evaluationStatus":"NOT_EVALUATED_VOICE_PIPELINE","fps":null,"frames":[]},
+    {"id":"face-voice-conflict","category":"voice-dependent","expectedEmotion":null,"expectedOutcome":"not-evaluated","evaluationStatus":"NOT_EVALUATED_VOICE_PIPELINE","fps":null,"frames":[]}
+  ]
+}
