@@ -235,7 +235,7 @@ Count only stable changes after the first stable decision as switches. Quality-b
 
 - [ ] **Step 4: Assert honest unsupported and current-run outputs**
 
-Assert exactly 26 total, 2 unsupported, Voice cases excluded from classification denominators, all six severe quality cases blocked, mouth-only never switches to Happy/Sad, Face Lost and Re-acquire histories clear, every class has a metrics row, and stdout has exactly one `UNIFIED_BENCHMARK_METRICS` line.
+Assert exactly 26 total, 2 unsupported, Voice cases excluded from classification denominators, all seven severe quality cases blocked, mouth-only never switches to Happy/Sad, Face Lost and Re-acquire histories clear, every class has a metrics row, and stdout has exactly one `UNIFIED_BENCHMARK_METRICS` line.
 
 - [ ] **Step 5: Run focused test to GREEN and commit**
 
