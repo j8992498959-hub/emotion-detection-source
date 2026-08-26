@@ -70,7 +70,7 @@
       ]
     },
     {
-      "id": "happy-speaking", "category": "classification", "expectedEmotion": "happy", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
+      "id": "happy-speaking", "category": "classification", "expectedEmotion": "happy", "expectedOutcome": "uncertain", "evaluationStatus": "EVALUATED", "fps": 10,
       "frames": [
         {"atMs":0,"blendshapes":{"mouthSmileLeft":0.86,"mouthSmileRight":0.88,"cheekSquintLeft":0.72,"cheekSquintRight":0.74,"jawOpen":0.08},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":23},
         {"atMs":100,"blendshapes":{"mouthSmileLeft":0.88,"mouthSmileRight":0.86,"cheekSquintLeft":0.74,"cheekSquintRight":0.72,"jawOpen":0.52},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":25},
@@ -137,7 +137,7 @@
       ]
     },
     {
-      "id": "rapid-smile", "category": "classification", "expectedEmotion": "happy", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
+      "id": "rapid-smile", "category": "classification", "expectedEmotion": "happy", "expectedOutcome": "uncertain", "evaluationStatus": "EVALUATED", "fps": 10,
       "frames": [
         {"atMs":0,"blendshapes":{"_neutral":0.94},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
         {"atMs":100,"blendshapes":{"_neutral":0.92},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
@@ -168,7 +168,7 @@
       ]
     },
     {
-      "id": "brow-movement-only", "category": "classification", "expectedEmotion": "neutral", "expectedOutcome": "uncertain", "evaluationStatus": "EVALUATED", "fps": 10,
+      "id": "brow-movement-only", "category": "classification", "expectedEmotion": "neutral", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
       "frames": [
         {"atMs":0,"blendshapes":{"_neutral":0.82,"browInnerUp":0.18},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19},
         {"atMs":100,"blendshapes":{"_neutral":0.72,"browInnerUp":0.46},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},

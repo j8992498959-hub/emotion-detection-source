@@ -13,7 +13,14 @@ const VALID_CATEGORIES = new Set(["classification", "quality", "transition", "vo
 const VALID_OUTCOMES = new Set(["emotion", "uncertain", "quality-blocked", "face-lost", "reacquired", "not-evaluated"]);
 const VALID_STATUSES = new Set(["EVALUATED", "NOT_EVALUATED_VOICE_PIPELINE"]);
 const VOICE_IDS = new Set(["background-noise", "face-voice-conflict"]);
-const FORBIDDEN_KEYS = /^(image|images|audio|video|pixel|pixels|canvas|blob|base64|landmark|landmarks|coordinate|coordinates|x|y|z)$/i;
+const FORBIDDEN_KEY_PARTS = ["image", "photo", "audio", "video", "pixel", "canvas", "blob", "base64", "snapshot", "microphone", "recording", "coordinate"];
+
+function isForbiddenPayloadKey(key) {
+  const normalized = String(key).toLowerCase();
+  if (["x", "y", "z"].includes(normalized)) return true;
+  if (normalized === "landmarksstable") return false;
+  return normalized.includes("landmark") || FORBIDDEN_KEY_PARTS.some((part) => normalized.includes(part));
+}
 
 function validatePayload(value, path = "fixture") {
   if (typeof value === "number" && !Number.isFinite(value)) {
@@ -25,7 +32,7 @@ function validatePayload(value, path = "fixture") {
   }
   if (!value || typeof value !== "object") return;
   for (const [key, child] of Object.entries(value)) {
-    if (FORBIDDEN_KEYS.test(key)) throw new Error(`Forbidden payload key: ${key}`);
+    if (isForbiddenPayloadKey(key)) throw new Error(`Forbidden payload key: ${key}`);
     validatePayload(child, `${path}.${key}`);
   }
 }
@@ -38,6 +45,25 @@ function validateFrameTimestamps(scenario) {
       throw new Error(`Scenario ${scenario.id} timestamps must be strictly increasing`);
     }
     previous = frame.atMs;
+  }
+}
+
+function validateFrameSchema(scenario) {
+  if (scenario.category === "voice-dependent") return;
+  for (const frame of scenario.frames) {
+    if (!Number.isFinite(frame.inferenceMs)) throw new Error(`Invalid frame schema for ${scenario.id}`);
+    if (scenario.category === "transition") {
+      if (typeof frame.facePresent !== "boolean"
+        || (frame.landmarksStable != null && typeof frame.landmarksStable !== "boolean")) {
+        throw new Error(`Invalid transition frame schema for ${scenario.id}`);
+      }
+      continue;
+    }
+    if (!frame.blendshapes || typeof frame.blendshapes !== "object" || Array.isArray(frame.blendshapes)
+      || !frame.quality || typeof frame.quality !== "object" || Array.isArray(frame.quality)
+      || !Number.isFinite(frame.quality.qualityScore) || !Array.isArray(frame.quality.qualityFlags)) {
+      throw new Error(`Invalid classification/quality frame schema for ${scenario.id}`);
+    }
   }
 }
 
@@ -59,6 +85,7 @@ export function validateBenchmarkFixture(fixture) {
     if (!VALID_OUTCOMES.has(scenario.expectedOutcome)) throw new Error(`Unknown expectedOutcome for ${scenario.id}`);
     if (!VALID_STATUSES.has(scenario.evaluationStatus)) throw new Error(`Unknown evaluationStatus for ${scenario.id}`);
     validateFrameTimestamps(scenario);
+    validateFrameSchema(scenario);
 
     const voiceDependent = VOICE_IDS.has(scenario.id);
     if (voiceDependent) {
@@ -132,6 +159,22 @@ function validateScenarioResults(fixture, scenarioResults) {
     if (predicted !== null && predicted !== "uncertain" && !EMOTION_CLASSES.includes(predicted)) {
       throw new Error(`Invalid predictedEmotion for ${scenario.id}`);
     }
+    if (scenario.evaluationStatus === "NOT_EVALUATED_VOICE_PIPELINE") {
+      const allowedKeys = [
+        "emotionSwitchCount", "evaluationStatus", "expectedEmotion", "expectedOutcome", "faceLostCount", "firstStableAtMs",
+        "fps", "id", "inferenceSamplesMs", "predictedEmotion", "reacquireLatenciesMs", "scenarioStartAtMs",
+      ].sort();
+      const actualKeys = Object.keys(result).sort();
+      const emptyUnsupportedResult = result.predictedEmotion === null
+        && result.firstStableAtMs === null
+        && Number(result.emotionSwitchCount) === 0
+        && Number(result.faceLostCount) === 0
+        && result.fps === null
+        && Array.isArray(result.inferenceSamplesMs) && result.inferenceSamplesMs.length === 0
+        && Array.isArray(result.reacquireLatenciesMs) && result.reacquireLatenciesMs.length === 0
+        && JSON.stringify(actualKeys) === JSON.stringify(allowedKeys);
+      if (!emptyUnsupportedResult) throw new Error(`Unsupported Voice result must remain empty (${scenario.id})`);
+    }
     validatePayload(result, `results.${scenario.id}`);
   }
 }
@@ -176,13 +219,13 @@ export function computeBenchmarkMetrics(fixture, scenarioResults) {
     )).length;
     const precision = tp + fp ? round(tp / (tp + fp)) : null;
     const recall = tp + fn ? round(tp / (tp + fn)) : null;
-    const f1 = precision == null || recall == null
-      ? null
-      : precision + recall === 0 ? 0 : round(2 * precision * recall / (precision + recall));
+    const f1Denominator = 2 * tp + fp + fn;
+    const f1 = f1Denominator ? round((2 * tp) / f1Denominator) : null;
     perClass[emotion] = { tp, fp, fn, precision, recall, f1 };
   }
 
-  const f1Values = EMOTION_CLASSES.map((emotion) => perClass[emotion].f1).filter(Number.isFinite);
+  const f1Values = EMOTION_CLASSES.map((emotion) => perClass[emotion].f1);
+  if (!f1Values.every(Number.isFinite)) throw new Error("Every benchmark class must have an F1 value");
   const decisionLatencies = classification
     .filter(({ scenario, result }) => result.predictedEmotion === scenario.expectedEmotion && Number.isFinite(result.firstStableAtMs))
     .map(({ result }) => result.firstStableAtMs - Number(result.scenarioStartAtMs || 0));
@@ -194,6 +237,7 @@ export function computeBenchmarkMetrics(fixture, scenarioResults) {
     benchmarkId: fixture.benchmarkId,
     schemaVersion: fixture.schemaVersion,
     scenarioIds: fixture.scenarios.map((scenario) => scenario.id),
+    expectedEmotions: fixture.scenarios.map((scenario) => scenario.expectedEmotion),
     expectedOutcomes: fixture.scenarios.map((scenario) => scenario.expectedOutcome),
     evaluationStatuses: fixture.scenarios.map((scenario) => scenario.evaluationStatus),
     totalScenarioCount: fixture.scenarios.length,
@@ -225,6 +269,7 @@ function compatibleContract(run) {
     benchmarkId: run?.benchmarkId,
     schemaVersion: run?.schemaVersion,
     scenarioIds: run?.scenarioIds,
+    expectedEmotions: run?.expectedEmotions,
     expectedOutcomes: run?.expectedOutcomes,
     evaluationStatuses: run?.evaluationStatuses,
   });

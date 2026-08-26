@@ -158,7 +158,7 @@ Run focused test. Expected RED: `computeBenchmarkMetrics` is not exported.
 
 - [ ] **Step 2: Implement pure statistics and classification metrics**
 
-Implement non-mutating `mean`, linear-interpolation `percentile`, `round`, empty-denominator `null`, fixed four-class confusion rows, TP/FP/FN, per-class precision/recall/F1, macro F1, coverage, abstention, global FP/FN, temporal counts, inference mean/P95, decision latency mean/P95, FPS mean, and Re-acquire last/mean/P95. Reject missing or duplicate result IDs instead of inserting zeros.
+Implement non-mutating `mean`, linear-interpolation `percentile`, `round`, fixed four-class confusion rows, TP/FP/FN, `2TP / (2TP + FP + FN)` per-class F1, four-class macro F1, coverage, abstention, global FP/FN, temporal counts, inference mean/P95, decision latency mean/P95, FPS mean, and Re-acquire last/mean/P95. Reject missing or duplicate result IDs, changed expected labels, fabricated unsupported Voice data, and incomplete per-category frame schemas instead of inserting zeros.
 
 - [ ] **Step 3: Add and satisfy A/B compatibility RED tests**
 

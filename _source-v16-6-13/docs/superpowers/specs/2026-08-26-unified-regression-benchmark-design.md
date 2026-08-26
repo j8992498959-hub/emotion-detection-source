@@ -45,7 +45,7 @@ Each scenario contains these common fields:
 - `id`: stable unique identifier.
 - `category`: `classification`, `quality`, `transition`, or `voice-dependent`.
 - `expectedEmotion`: one of the four benchmark classes, or `null` for non-classification behavior.
-- `expectedOutcome`: `emotion`, `uncertain`, `quality-blocked`, `face-lost`, `reacquired`, or `not-evaluated`.
+- `expectedOutcome`: `emotion`, `uncertain`, `quality-blocked`, `face-lost`, `reacquired`, or `not-evaluated`. This is the accepted behavioral result type for the control run; `expectedEmotion` remains the independent ground-truth class used by confusion metrics.
 - `evaluationStatus`: `EVALUATED` or `NOT_EVALUATED_VOICE_PIPELINE`.
 - `fps`: deterministic input cadence.
 - `frames`: ordered records containing `atMs`, existing blendshape score maps, quality input, and synthetic `inferenceMs`.
@@ -119,8 +119,8 @@ For each class:
 - `FN`: expected class but predicted another class or `uncertain`.
 - `precision = TP / (TP + FP)`, with `null` when no prediction exists.
 - `recall = TP / (TP + FN)`, with `null` when no expected sample exists.
-- `f1 = 2 * precision * recall / (precision + recall)`, with `null` when precision or recall is unavailable.
-- `macroF1`: arithmetic mean of non-null F1 values for the four fixed classes. Every fixture version must contain at least one expected sample for every class, so a valid full run produces four class F1 values.
+- `f1 = 2TP / (2TP + FP + FN)`. A supported class with expected samples but no correct prediction has F1 `0`; only a class with no expected sample and no prediction has F1 `null`.
+- `macroF1`: arithmetic mean of all four fixed-class F1 values. Every valid full fixture contains at least one expected sample for every class, so abstaining on an entire class cannot remove it from the average.
 
 `falsePositiveCount` and `falseNegativeCount` are also reported globally. False negatives include abstentions; unsupported Voice cases do not count as errors.
 
@@ -135,7 +135,7 @@ For each class:
 
 ## A/B Contract
 
-`compareBenchmarkRuns(control, experiment)` rejects comparisons unless both runs have the same `benchmarkId`, `schemaVersion`, ordered scenario IDs, expected outcomes, and evaluation-status population. This prevents an experiment from dropping difficult cases or changing labels.
+`compareBenchmarkRuns(control, experiment)` rejects comparisons unless both runs have the same `benchmarkId`, `schemaVersion`, ordered scenario IDs, ordered expected emotions, expected outcomes, and evaluation-status population. This prevents an experiment from dropping difficult cases or changing labels.
 
 The comparison reports deltas for macro F1, each class precision/recall/F1, false positives, false negatives, emotion switches, uncertain rate, decision coverage, decision latency, inference mean/P95, FPS, Face Lost count, and Re-acquire latency. It does not decide whether an experiment should merge; the experiment-specific retention gate owns that decision.
 
@@ -148,7 +148,9 @@ The fixture validator rejects:
 - unknown emotion labels or outcome values;
 - classification cases without an expected emotion;
 - Voice-dependent cases not marked `NOT_EVALUATED_VOICE_PIPELINE`;
-- media, raw audio, image, pixel, canvas, blob, base64, landmark, coordinate, or `x`/`y`/`z` payload keys;
+- media, raw audio, image, photo, pixel, canvas, blob, base64, microphone recording, landmark-coordinate, or `x`/`y`/`z` payload key families (while permitting the boolean `landmarksStable` transition flag);
+- classification/quality frames without timestamp, blendshape map, quality score/flags, or inference timing; transition frames without boolean face-presence/stability state;
+- unsupported Voice results containing predictions, confidence, inference, latency, temporal data, or additional result fields;
 - non-finite numeric inputs;
 - mutations to the fixture during a run.
 

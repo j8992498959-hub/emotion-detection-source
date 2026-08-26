@@ -67,7 +67,7 @@ function makeValidFixture() {
           expectedOutcome: "quality-blocked",
           evaluationStatus: "EVALUATED",
           fps: 10,
-          frames: [{ atMs: 0, blendshapes: {}, quality: { qualityScore: 0.4 }, inferenceMs: 20 }],
+          frames: [{ atMs: 0, blendshapes: {}, quality: { qualityScore: 0.4, qualityFlags: ["dark"] }, inferenceMs: 20 }],
         };
       }
       if (transitionIds.has(id)) {
@@ -89,8 +89,8 @@ function makeValidFixture() {
         evaluationStatus: "EVALUATED",
         fps: 10,
         frames: [
-          { atMs: 0, blendshapes: { _neutral: 0.9 }, quality: { qualityScore: 0.9 }, inferenceMs: 20 },
-          { atMs: 100, blendshapes: { _neutral: 0.9 }, quality: { qualityScore: 0.9 }, inferenceMs: 21 },
+          { atMs: 0, blendshapes: { _neutral: 0.9 }, quality: { qualityScore: 0.9, qualityFlags: [] }, inferenceMs: 20 },
+          { atMs: 100, blendshapes: { _neutral: 0.9 }, quality: { qualityScore: 0.9, qualityFlags: [] }, inferenceMs: 21 },
         ],
       };
     }),
@@ -123,10 +123,30 @@ test("rejects non-monotonic frame timestamps", () => {
   assert.throws(() => validateBenchmarkFixture(fixture), /timestamps/);
 });
 
+test("rejects incomplete per-category frame schemas", () => {
+  const missingBlendshapes = makeValidFixture();
+  delete missingBlendshapes.scenarios[0].frames[0].blendshapes;
+  assert.throws(() => validateBenchmarkFixture(missingBlendshapes), /frame schema/);
+  const missingQuality = makeValidFixture();
+  delete missingQuality.scenarios[0].frames[0].quality;
+  assert.throws(() => validateBenchmarkFixture(missingQuality), /frame schema/);
+  const missingInference = makeValidFixture();
+  delete missingInference.scenarios[0].frames[0].inferenceMs;
+  assert.throws(() => validateBenchmarkFixture(missingInference), /frame schema/);
+  const invalidTransition = makeValidFixture();
+  invalidTransition.scenarios[22].frames[0].facePresent = "no";
+  assert.throws(() => validateBenchmarkFixture(invalidTransition), /frame schema/);
+});
+
 test("rejects raw media and landmark-coordinate payload keys", () => {
   const fixture = makeValidFixture();
   fixture.scenarios[0].frames[0].image = "forbidden";
   assert.throws(() => validateBenchmarkFixture(fixture), /Forbidden payload key: image/);
+  for (const key of ["imageData", "audioBytes", "microphoneRecording", "landmarkCoordinates"]) {
+    const aliasFixture = makeValidFixture();
+    aliasFixture.scenarios[0].frames[0][key] = "forbidden";
+    assert.throws(() => validateBenchmarkFixture(aliasFixture), /Forbidden payload key/, key);
+  }
 });
 
 test("rejects non-finite numeric inputs", () => {
@@ -153,9 +173,11 @@ test("rejects unknown emotion labels and outcomes", () => {
 function makeMetricFixture() {
   const fixture = makeValidFixture();
   for (const scenario of fixture.scenarios.slice(4, 24)) {
+    if (scenario.category !== "classification") continue;
     scenario.category = "quality";
     scenario.expectedEmotion = null;
     scenario.expectedOutcome = "quality-blocked";
+    scenario.frames = [{ atMs: 0, blendshapes: {}, quality: { qualityScore: 0.4, qualityFlags: ["dark"] }, inferenceMs: 20 }];
   }
   validateBenchmarkFixture(fixture);
   return fixture;
@@ -202,8 +224,8 @@ test("computes hand-derived confusion, abstention and temporal metrics", () => {
   assert.equal(metrics.emotionSwitchCount, 1);
   assert.deepEqual(metrics.perClass.neutral, { tp: 1, fp: 0, fn: 0, precision: 1, recall: 1, f1: 1 });
   assert.deepEqual(metrics.perClass.happy, { tp: 1, fp: 1, fn: 0, precision: 0.5, recall: 1, f1: 0.666667 });
-  assert.deepEqual(metrics.perClass.angry, { tp: 0, fp: 0, fn: 1, precision: null, recall: 0, f1: null });
-  assert.equal(metrics.macroF1, 0.833334);
+  assert.deepEqual(metrics.perClass.angry, { tp: 0, fp: 0, fn: 1, precision: null, recall: 0, f1: 0 });
+  assert.equal(metrics.macroF1, 0.416667);
   assert.equal(metrics.decisionLatencyMeanMs, 450);
   assert.equal(metrics.decisionLatencyP95Ms, 495);
   assert.equal(metrics.inferenceMeanMs, 30);
@@ -222,6 +244,21 @@ test("rejects missing or duplicated scenario results", () => {
   assert.throws(() => computeBenchmarkMetrics(fixture, [...results.slice(0, -1), results[0]]), /result ids/);
 });
 
+test("scores every supported class as zero when the run abstains on all classes", () => {
+  const fixture = makeMetricFixture();
+  const results = makeLiteralResults(fixture);
+  for (const result of results.filter((entry) => entry.expectedEmotion !== null)) {
+    result.predictedEmotion = "uncertain";
+    result.firstStableAtMs = null;
+  }
+  const metrics = computeBenchmarkMetrics(fixture, results);
+  assert.equal(metrics.macroF1, 0);
+  assert.equal(metrics.decisionCoverage, 0);
+  assert.equal(metrics.uncertainRate, 1);
+  assert.equal(metrics.falseNegativeCount, 4);
+  for (const emotion of EMOTION_CLASSES) assert.equal(metrics.perClass[emotion].f1, 0, emotion);
+});
+
 test("compares only identical benchmark populations", () => {
   const fixture = makeMetricFixture();
   const controlResults = makeLiteralResults(fixture);
@@ -233,14 +270,25 @@ test("compares only identical benchmark populations", () => {
   const control = computeBenchmarkMetrics(fixture, controlResults);
   const experiment = computeBenchmarkMetrics(fixture, experimentResults);
   const comparison = compareBenchmarkRuns(control, experiment);
-  assert.equal(comparison.delta.macroF1, 0.166666);
+  assert.equal(comparison.delta.macroF1, 0.583333);
   assert.equal(comparison.delta.falsePositiveCount, -1);
   assert.equal(comparison.delta.falseNegativeCount, -2);
   assert.equal(comparison.delta.decisionCoverage, 0.25);
   assert.throws(() => compareBenchmarkRuns(control, { ...experiment, benchmarkId: "other" }), /Incompatible benchmark runs/);
   assert.throws(() => compareBenchmarkRuns(control, { ...experiment, scenarioIds: [...experiment.scenarioIds].reverse() }), /Incompatible benchmark runs/);
+  assert.throws(() => compareBenchmarkRuns(control, { ...experiment, expectedEmotions: [...experiment.expectedEmotions].reverse() }), /Incompatible benchmark runs/);
   assert.throws(() => compareBenchmarkRuns(control, { ...experiment, expectedOutcomes: [...experiment.expectedOutcomes].reverse() }), /Incompatible benchmark runs/);
   assert.throws(() => compareBenchmarkRuns(control, { ...experiment, evaluationStatuses: [...experiment.evaluationStatuses].reverse() }), /Incompatible benchmark runs/);
+});
+
+test("rejects fabricated predictions and performance data for unsupported Voice cases", () => {
+  const fixture = makeMetricFixture();
+  const results = makeLiteralResults(fixture);
+  const voice = results.find((result) => result.id === "background-noise");
+  voice.predictedEmotion = "happy";
+  voice.inferenceSamplesMs = [12];
+  voice.voiceConfidence = 0.99;
+  assert.throws(() => computeBenchmarkMetrics(fixture, results), /Unsupported Voice result must remain empty/);
 });
 
 function mkEl(id = "") {
@@ -454,6 +502,7 @@ function runUnifiedBenchmark(fixture) {
 }
 
 const unifiedFixture = JSON.parse(fs.readFileSync(new URL("./fixtures/unified-regression-benchmark.json", import.meta.url), "utf8"));
+const unifiedFixtureBeforeRun = JSON.stringify(unifiedFixture);
 const unifiedRun = runUnifiedBenchmark(unifiedFixture);
 const unifiedResults = Object.fromEntries(unifiedRun.scenarioResults.map((result) => [result.id, result]));
 test("loads the immutable 26-scenario unified fixture", () => {
@@ -462,9 +511,22 @@ test("loads the immutable 26-scenario unified fixture", () => {
 });
 
 test("runs every supported scenario through production hooks without mutating the fixture", () => {
-  const before = JSON.stringify(unifiedFixture);
   assert.equal(unifiedRun.scenarioResults.length, 26);
-  assert.equal(JSON.stringify(unifiedFixture), before);
+  assert.equal(JSON.stringify(unifiedFixture), unifiedFixtureBeforeRun);
+});
+
+test("matches every scenario result to its declared outcome type", () => {
+  const mismatches = [];
+  for (const scenario of unifiedFixture.scenarios) {
+    const result = unifiedResults[scenario.id];
+    if (scenario.expectedOutcome === "emotion" && !EMOTION_CLASSES.includes(result.predictedEmotion)) mismatches.push(`${scenario.id}: ${result.predictedEmotion}`);
+    else if (scenario.expectedOutcome === "uncertain" && result.predictedEmotion !== "uncertain") mismatches.push(`${scenario.id}: ${result.predictedEmotion}`);
+    else if (scenario.expectedOutcome === "quality-blocked" && result.qualityBlocked !== true) mismatches.push(`${scenario.id}: not blocked`);
+    else if (scenario.expectedOutcome === "face-lost" && !(result.faceLostCount > 0)) mismatches.push(`${scenario.id}: no loss`);
+    else if (scenario.expectedOutcome === "reacquired" && result.reacquired !== true) mismatches.push(`${scenario.id}: not reacquired`);
+    else if (scenario.expectedOutcome === "not-evaluated" && result.evaluationStatus !== "NOT_EVALUATED_VOICE_PIPELINE") mismatches.push(`${scenario.id}: evaluated`);
+  }
+  assert.deepEqual(mismatches, []);
 });
 
 test("keeps unsupported Voice cases visible without fabricated predictions", () => {
