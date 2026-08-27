@@ -147,6 +147,9 @@ test("rejects raw media and landmark-coordinate payload keys", () => {
     aliasFixture.scenarios[0].frames[0][key] = "forbidden";
     assert.throws(() => validateBenchmarkFixture(aliasFixture), /Forbidden payload key/, key);
   }
+  const nestedAliasFixture = makeValidFixture();
+  nestedAliasFixture.scenarios[0].frames[0].blendshapes.mediapayload = "forbidden";
+  assert.throws(() => validateBenchmarkFixture(nestedAliasFixture), /Forbidden payload key/, "nested lowercase media alias");
 });
 
 test("rejects non-finite numeric inputs", () => {
@@ -517,6 +520,12 @@ const unifiedResults = Object.fromEntries(unifiedRun.scenarioResults.map((result
 test("loads the immutable 26-scenario unified fixture", () => {
   assert.equal(validateBenchmarkFixture(unifiedFixture), true);
   assert.deepEqual(unifiedFixture.scenarios.map((scenario) => scenario.id), EXPECTED_IDS);
+  const browOnly = unifiedFixture.scenarios.find((scenario) => scenario.id === "brow-movement-only");
+  const browValues = browOnly.frames.flatMap((frame) => Object.entries(frame.blendshapes)
+    .filter(([key]) => key.toLowerCase().includes("brow"))
+    .map(([, value]) => value));
+  assert.ok(browValues.length > 0 && browValues.every((value) => value >= 0.35 && value <= 0.7), "brow-only evidence must remain moderate");
+  assert.ok(browOnly.frames.every((frame) => Object.keys(frame.blendshapes).every((key) => !key.toLowerCase().includes("mouth"))), "brow-only fixture must not add mouth corroboration");
 });
 
 test("runs every supported scenario through production hooks without mutating the fixture", () => {

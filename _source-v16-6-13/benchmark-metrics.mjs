@@ -13,19 +13,13 @@ const VALID_CATEGORIES = new Set(["classification", "quality", "transition", "vo
 const VALID_OUTCOMES = new Set(["emotion", "uncertain", "quality-blocked", "face-lost", "reacquired", "not-evaluated"]);
 const VALID_STATUSES = new Set(["EVALUATED", "NOT_EVALUATED_VOICE_PIPELINE"]);
 const VOICE_IDS = new Set(["background-noise", "face-voice-conflict"]);
-const FORBIDDEN_KEY_TOKEN = /^(media|images?|photos?|audio|video|pixels?|canvas|blob|base64|snapshots?|microphone|recordings?|coordinates?)$/;
+const FORBIDDEN_KEY_PARTS = ["media", "image", "photo", "audio", "video", "pixel", "canvas", "blob", "base64", "snapshot", "microphone", "recording", "coordinate"];
 
 function isForbiddenPayloadKey(key) {
-  const raw = String(key);
-  const normalized = raw.toLowerCase();
+  const normalized = String(key).toLowerCase();
   if (["x", "y", "z"].includes(normalized)) return true;
   if (normalized === "landmarksstable") return false;
-  const tokens = raw
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .split(/[^A-Za-z0-9]+/)
-    .filter(Boolean)
-    .map((token) => token.toLowerCase());
-  return tokens.some((token) => /^landmarks?$/.test(token) || FORBIDDEN_KEY_TOKEN.test(token));
+  return normalized.includes("landmark") || FORBIDDEN_KEY_PARTS.some((part) => normalized.includes(part));
 }
 
 function validatePayload(value, path = "fixture") {

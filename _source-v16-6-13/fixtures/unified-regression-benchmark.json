@@ -177,14 +177,14 @@
     {
       "id": "brow-movement-only", "category": "classification", "expectedEmotion": "neutral", "expectedOutcome": "uncertain", "evaluationStatus": "EVALUATED", "fps": 10,
       "frames": [
-        {"atMs":0,"blendshapes":{"browInnerUp":0.95},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19},
-        {"atMs":100,"blendshapes":{"browInnerUp":1.0},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
-        {"atMs":200,"blendshapes":{"browInnerUp":0.96},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
-        {"atMs":300,"blendshapes":{"browInnerUp":0.99},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
-        {"atMs":400,"blendshapes":{"browInnerUp":0.95},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19},
-        {"atMs":500,"blendshapes":{"browInnerUp":1.0},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
-        {"atMs":600,"blendshapes":{"browInnerUp":0.97},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
-        {"atMs":700,"blendshapes":{"browInnerUp":0.98},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19}
+        {"atMs":0,"blendshapes":{"browInnerUp":0.55,"browOuterUpLeft":0.45,"browOuterUpRight":0.47,"browDownLeft":0.58,"browDownRight":0.56},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19},
+        {"atMs":100,"blendshapes":{"browInnerUp":0.68,"browOuterUpLeft":0.61,"browOuterUpRight":0.59,"browDownLeft":0.66,"browDownRight":0.64},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":200,"blendshapes":{"browInnerUp":0.57,"browOuterUpLeft":0.48,"browOuterUpRight":0.46,"browDownLeft":0.6,"browDownRight":0.58},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":300,"blendshapes":{"browInnerUp":0.7,"browOuterUpLeft":0.63,"browOuterUpRight":0.61,"browDownLeft":0.67,"browDownRight":0.65},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":400,"blendshapes":{"browInnerUp":0.56,"browOuterUpLeft":0.46,"browOuterUpRight":0.48,"browDownLeft":0.59,"browDownRight":0.57},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19},
+        {"atMs":500,"blendshapes":{"browInnerUp":0.69,"browOuterUpLeft":0.62,"browOuterUpRight":0.6,"browDownLeft":0.68,"browDownRight":0.66},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":600,"blendshapes":{"browInnerUp":0.58,"browOuterUpLeft":0.49,"browOuterUpRight":0.47,"browDownLeft":0.61,"browDownRight":0.59},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":700,"blendshapes":{"browInnerUp":0.67,"browOuterUpLeft":0.6,"browOuterUpRight":0.58,"browDownLeft":0.65,"browDownRight":0.63},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19}
       ]
     },
     {
