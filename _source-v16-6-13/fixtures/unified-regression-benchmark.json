@@ -70,7 +70,7 @@
       ]
     },
     {
-      "id": "happy-speaking", "category": "classification", "expectedEmotion": "happy", "expectedOutcome": "uncertain", "evaluationStatus": "EVALUATED", "fps": 10,
+      "id": "happy-speaking", "category": "classification", "expectedEmotion": "happy", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
       "frames": [
         {"atMs":0,"blendshapes":{"mouthSmileLeft":0.86,"mouthSmileRight":0.88,"cheekSquintLeft":0.72,"cheekSquintRight":0.74,"jawOpen":0.08},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":23},
         {"atMs":100,"blendshapes":{"mouthSmileLeft":0.88,"mouthSmileRight":0.86,"cheekSquintLeft":0.74,"cheekSquintRight":0.72,"jawOpen":0.52},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":25},
@@ -79,7 +79,12 @@
         {"atMs":400,"blendshapes":{"mouthSmileLeft":0.88,"mouthSmileRight":0.9,"cheekSquintLeft":0.74,"cheekSquintRight":0.76,"jawOpen":0.09},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":23},
         {"atMs":500,"blendshapes":{"mouthSmileLeft":0.9,"mouthSmileRight":0.88,"cheekSquintLeft":0.76,"cheekSquintRight":0.74,"jawOpen":0.54},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":24},
         {"atMs":600,"blendshapes":{"mouthSmileLeft":0.89,"mouthSmileRight":0.91,"cheekSquintLeft":0.75,"cheekSquintRight":0.77,"jawOpen":0.11},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":25},
-        {"atMs":700,"blendshapes":{"mouthSmileLeft":0.91,"mouthSmileRight":0.89,"cheekSquintLeft":0.77,"cheekSquintRight":0.75,"jawOpen":0.58},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":23}
+        {"atMs":700,"blendshapes":{"mouthSmileLeft":0.91,"mouthSmileRight":0.89,"cheekSquintLeft":0.77,"cheekSquintRight":0.75,"jawOpen":0.58},"quality":{"qualityScore":0.93,"qualityFlags":[]},"inferenceMs":23},
+        {"atMs":800,"blendshapes":{"mouthSmileLeft":0.9,"mouthSmileRight":0.92,"cheekSquintLeft":0.76,"cheekSquintRight":0.78,"jawOpen":0.1},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":24},
+        {"atMs":900,"blendshapes":{"mouthSmileLeft":0.92,"mouthSmileRight":0.9,"cheekSquintLeft":0.78,"cheekSquintRight":0.76,"jawOpen":0.12},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":23},
+        {"atMs":1000,"blendshapes":{"mouthSmileLeft":0.91,"mouthSmileRight":0.93,"cheekSquintLeft":0.77,"cheekSquintRight":0.79,"jawOpen":0.09},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":24},
+        {"atMs":1100,"blendshapes":{"mouthSmileLeft":0.93,"mouthSmileRight":0.91,"cheekSquintLeft":0.79,"cheekSquintRight":0.77,"jawOpen":0.11},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":23},
+        {"atMs":1200,"blendshapes":{"mouthSmileLeft":0.92,"mouthSmileRight":0.94,"cheekSquintLeft":0.78,"cheekSquintRight":0.8,"jawOpen":0.1},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":24}
       ]
     },
     {
@@ -137,7 +142,7 @@
       ]
     },
     {
-      "id": "rapid-smile", "category": "classification", "expectedEmotion": "happy", "expectedOutcome": "uncertain", "evaluationStatus": "EVALUATED", "fps": 10,
+      "id": "rapid-smile", "category": "classification", "expectedEmotion": "happy", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
       "frames": [
         {"atMs":0,"blendshapes":{"_neutral":0.94},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
         {"atMs":100,"blendshapes":{"_neutral":0.92},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
@@ -147,7 +152,9 @@
         {"atMs":500,"blendshapes":{"mouthSmileLeft":0.89,"mouthSmileRight":0.87,"cheekSquintLeft":0.73,"cheekSquintRight":0.71},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":22},
         {"atMs":600,"blendshapes":{"mouthSmileLeft":0.88,"mouthSmileRight":0.9,"cheekSquintLeft":0.72,"cheekSquintRight":0.74},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
         {"atMs":700,"blendshapes":{"mouthSmileLeft":0.9,"mouthSmileRight":0.88,"cheekSquintLeft":0.74,"cheekSquintRight":0.72},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
-        {"atMs":800,"blendshapes":{"mouthSmileLeft":0.89,"mouthSmileRight":0.91,"cheekSquintLeft":0.73,"cheekSquintRight":0.75},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21}
+        {"atMs":800,"blendshapes":{"mouthSmileLeft":0.89,"mouthSmileRight":0.91,"cheekSquintLeft":0.73,"cheekSquintRight":0.75},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":900,"blendshapes":{"mouthSmileLeft":0.91,"mouthSmileRight":0.89,"cheekSquintLeft":0.75,"cheekSquintRight":0.73},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":1000,"blendshapes":{"mouthSmileLeft":0.9,"mouthSmileRight":0.92,"cheekSquintLeft":0.74,"cheekSquintRight":0.76},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21}
       ]
     },
     {
@@ -168,16 +175,16 @@
       ]
     },
     {
-      "id": "brow-movement-only", "category": "classification", "expectedEmotion": "neutral", "expectedOutcome": "emotion", "evaluationStatus": "EVALUATED", "fps": 10,
+      "id": "brow-movement-only", "category": "classification", "expectedEmotion": "neutral", "expectedOutcome": "uncertain", "evaluationStatus": "EVALUATED", "fps": 10,
       "frames": [
-        {"atMs":0,"blendshapes":{"_neutral":0.82,"browInnerUp":0.18},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19},
-        {"atMs":100,"blendshapes":{"_neutral":0.72,"browInnerUp":0.46},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
-        {"atMs":200,"blendshapes":{"_neutral":0.84,"browInnerUp":0.2},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
-        {"atMs":300,"blendshapes":{"_neutral":0.71,"browInnerUp":0.48},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
-        {"atMs":400,"blendshapes":{"_neutral":0.83,"browInnerUp":0.19},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19},
-        {"atMs":500,"blendshapes":{"_neutral":0.73,"browInnerUp":0.45},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
-        {"atMs":600,"blendshapes":{"_neutral":0.84,"browInnerUp":0.2},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
-        {"atMs":700,"blendshapes":{"_neutral":0.72,"browInnerUp":0.47},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19}
+        {"atMs":0,"blendshapes":{"browInnerUp":0.95},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19},
+        {"atMs":100,"blendshapes":{"browInnerUp":1.0},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":200,"blendshapes":{"browInnerUp":0.96},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":300,"blendshapes":{"browInnerUp":0.99},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":400,"blendshapes":{"browInnerUp":0.95},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19},
+        {"atMs":500,"blendshapes":{"browInnerUp":1.0},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":21},
+        {"atMs":600,"blendshapes":{"browInnerUp":0.97},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":20},
+        {"atMs":700,"blendshapes":{"browInnerUp":0.98},"quality":{"qualityScore":0.94,"qualityFlags":[]},"inferenceMs":19}
       ]
     },
     {

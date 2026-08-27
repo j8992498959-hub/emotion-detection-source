@@ -13,13 +13,19 @@ const VALID_CATEGORIES = new Set(["classification", "quality", "transition", "vo
 const VALID_OUTCOMES = new Set(["emotion", "uncertain", "quality-blocked", "face-lost", "reacquired", "not-evaluated"]);
 const VALID_STATUSES = new Set(["EVALUATED", "NOT_EVALUATED_VOICE_PIPELINE"]);
 const VOICE_IDS = new Set(["background-noise", "face-voice-conflict"]);
-const FORBIDDEN_KEY_PARTS = ["image", "photo", "audio", "video", "pixel", "canvas", "blob", "base64", "snapshot", "microphone", "recording", "coordinate"];
+const FORBIDDEN_KEY_TOKEN = /^(media|images?|photos?|audio|video|pixels?|canvas|blob|base64|snapshots?|microphone|recordings?|coordinates?)$/;
 
 function isForbiddenPayloadKey(key) {
-  const normalized = String(key).toLowerCase();
+  const raw = String(key);
+  const normalized = raw.toLowerCase();
   if (["x", "y", "z"].includes(normalized)) return true;
   if (normalized === "landmarksstable") return false;
-  return normalized.includes("landmark") || FORBIDDEN_KEY_PARTS.some((part) => normalized.includes(part));
+  const tokens = raw
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((token) => token.toLowerCase());
+  return tokens.some((token) => /^landmarks?$/.test(token) || FORBIDDEN_KEY_TOKEN.test(token));
 }
 
 function validatePayload(value, path = "fixture") {
@@ -53,15 +59,21 @@ function validateFrameSchema(scenario) {
   for (const frame of scenario.frames) {
     if (!Number.isFinite(frame.inferenceMs)) throw new Error(`Invalid frame schema for ${scenario.id}`);
     if (scenario.category === "transition") {
+      const allowedTransitionKeys = new Set(["atMs", "facePresent", "landmarksStable", "inferenceMs"]);
       if (typeof frame.facePresent !== "boolean"
-        || (frame.landmarksStable != null && typeof frame.landmarksStable !== "boolean")) {
+        || (frame.landmarksStable != null && typeof frame.landmarksStable !== "boolean")
+        || Object.keys(frame).some((key) => !allowedTransitionKeys.has(key))) {
         throw new Error(`Invalid transition frame schema for ${scenario.id}`);
       }
       continue;
     }
+    const allowedFrameKeys = new Set(["atMs", "blendshapes", "quality", "inferenceMs"]);
+    const allowedQualityKeys = new Set(["qualityScore", "qualityFlags"]);
     if (!frame.blendshapes || typeof frame.blendshapes !== "object" || Array.isArray(frame.blendshapes)
       || !frame.quality || typeof frame.quality !== "object" || Array.isArray(frame.quality)
-      || !Number.isFinite(frame.quality.qualityScore) || !Array.isArray(frame.quality.qualityFlags)) {
+      || !Number.isFinite(frame.quality.qualityScore) || !Array.isArray(frame.quality.qualityFlags)
+      || Object.keys(frame).some((key) => !allowedFrameKeys.has(key))
+      || Object.keys(frame.quality).some((key) => !allowedQualityKeys.has(key))) {
       throw new Error(`Invalid classification/quality frame schema for ${scenario.id}`);
     }
   }
@@ -174,6 +186,25 @@ function validateScenarioResults(fixture, scenarioResults) {
         && Array.isArray(result.reacquireLatenciesMs) && result.reacquireLatenciesMs.length === 0
         && JSON.stringify(actualKeys) === JSON.stringify(allowedKeys);
       if (!emptyUnsupportedResult) throw new Error(`Unsupported Voice result must remain empty (${scenario.id})`);
+    } else {
+      const requiredKeys = [
+        "scenarioStartAtMs", "firstStableAtMs", "emotionSwitchCount", "faceLostCount",
+        "reacquireLatenciesMs", "inferenceSamplesMs", "fps",
+      ];
+      const hasRequiredKeys = requiredKeys.every((key) => Object.prototype.hasOwnProperty.call(result, key));
+      const validCounts = [result.emotionSwitchCount, result.faceLostCount]
+        .every((value) => Number.isInteger(value) && value >= 0);
+      const validArrays = [result.reacquireLatenciesMs, result.inferenceSamplesMs]
+        .every((values) => Array.isArray(values) && values.every((value) => Number.isFinite(value) && value >= 0));
+      const validTimes = Number.isFinite(result.scenarioStartAtMs)
+        && (result.firstStableAtMs === null || Number.isFinite(result.firstStableAtMs));
+      const validPrediction = scenario.category === "classification"
+        ? result.predictedEmotion === "uncertain" || EMOTION_CLASSES.includes(result.predictedEmotion)
+        : result.predictedEmotion === null;
+      if (!hasRequiredKeys || !validCounts || !validArrays || !validTimes
+        || !Number.isFinite(result.fps) || result.fps <= 0 || !validPrediction) {
+        throw new Error(`Evaluated result schema is incomplete or invalid (${scenario.id})`);
+      }
     }
     validatePayload(result, `results.${scenario.id}`);
   }

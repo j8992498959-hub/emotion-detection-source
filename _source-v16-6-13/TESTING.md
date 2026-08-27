@@ -13,7 +13,7 @@ python -m http.server 4173
 
 ## 自動測試
 
-使用 Node.js 依序執行：`test-compat.mjs`（53）、`test-accuracy.mjs`（51）、`test-maintenance.mjs`（42）、`test-acceptance.mjs`（25）、`test-reacquire.mjs`（22）、`test-blur.mjs`（9）、`replay-test.mjs`（10）、`test-release-guards.mjs`（17）、`test-offline-package.mjs`（60）、`test-stability-quality.mjs`（22）、`test-timestamp-speech-diagnostics.mjs`（46）、`test-baseline-normalization-ab.mjs`（17）、`test-unified-regression-benchmark.mjs`（22）與 `diag-run.mjs`。Node regression assertion 總數為 396；語法檢查與 `diag-run.mjs` 不列入 assertion 總數。
+使用 Node.js 依序執行：`test-compat.mjs`（53）、`test-accuracy.mjs`（51）、`test-maintenance.mjs`（42）、`test-acceptance.mjs`（25）、`test-reacquire.mjs`（22）、`test-blur.mjs`（9）、`replay-test.mjs`（10）、`test-release-guards.mjs`（17）、`test-offline-package.mjs`（60）、`test-stability-quality.mjs`（22）、`test-timestamp-speech-diagnostics.mjs`（46）、`test-baseline-normalization-ab.mjs`（17）、`test-unified-regression-benchmark.mjs`（23）與 `diag-run.mjs`。Node regression assertion 總數為 397；語法檢查與 `diag-run.mjs` 不列入 assertion 總數。
 
 `fixtures/stability-quality-frames.json` 固定覆蓋正臉、左右側臉、低光、背光、模糊、可能遮擋、Face Lost／Re-acquire 與快速表情交錯。這些 JSON／VM 測試是可重複的程式回歸證據，不等同 iPhone 或 Android 的鏡頭、曝光、效能與離線實機證據。
 
@@ -39,6 +39,8 @@ python -m http.server 4173
 ```
 
 `fixtures/unified-regression-benchmark.json` 固定 26 個有序情境，涵蓋四類情緒、四類 speaking、subtle／slow／rapid smile、mouth-only、brow-only、blink、左右側臉、輕微側臉移動、低光、背光、模糊移動、嘴／眼遮擋與 Face Lost／Re-acquire。`background-noise` 與 `face-voice-conflict` 保留在相同 benchmark identity 中，但在 Voice pipeline 尚不存在時固定標記為 `NOT_EVALUATED_VOICE_PIPELINE`，不產生假造的 Voice prediction 或 confidence，也不計入臉部分類分母。
+
+Fixture frame 僅接受已定義的 timestamp、blendshape、品質與 inference 數值欄位；影像、音訊、media payload、landmark 座標及其常見別名一律拒絕。每個已評估結果必須明確提供 scenario 起點、首次穩定時間（可為 `null`）、switch／Face Lost 計數、Re-acquire／inference 樣本與 FPS；缺欄位不得以零值代替。未支援的 Voice 情境只允許空結果，維持「未評估」語意。
 
 測試輸出以 `UNIFIED_BENCHMARK_METRICS` 開頭的單行 JSON，包含固定四類 confusion matrix、各類 precision／recall／F1、macro F1、false positive／negative、Uncertain rate、decision coverage、emotion switch、Face Lost、Re-acquire latency、decision latency、inference mean／P95 與 FPS。`expectedEmotion` 是用於 confusion matrix 的 ground truth；`expectedOutcome` 另行鎖定目前允許的決策類型（emotion／uncertain／quality-blocked／transition），不會把不正確分類偽裝成通過。Uncertain 會降低 coverage 並計為 expected class 的 false negative；第一次取得穩定情緒不算 switch。F1 直接以 `2TP / (2TP + FP + FN)` 計算，整類漏判為 0，macro F1 固定平均四類；只有真正沒有預期樣本也沒有預測時才是 `null`。
 

@@ -142,7 +142,7 @@ test("rejects raw media and landmark-coordinate payload keys", () => {
   const fixture = makeValidFixture();
   fixture.scenarios[0].frames[0].image = "forbidden";
   assert.throws(() => validateBenchmarkFixture(fixture), /Forbidden payload key: image/);
-  for (const key of ["imageData", "audioBytes", "microphoneRecording", "landmarkCoordinates"]) {
+  for (const key of ["imageData", "audioBytes", "mediaPayload", "microphoneRecording", "landmarkCoordinates"]) {
     const aliasFixture = makeValidFixture();
     aliasFixture.scenarios[0].frames[0][key] = "forbidden";
     assert.throws(() => validateBenchmarkFixture(aliasFixture), /Forbidden payload key/, key);
@@ -242,6 +242,15 @@ test("rejects missing or duplicated scenario results", () => {
   const results = makeLiteralResults(fixture);
   assert.throws(() => computeBenchmarkMetrics(fixture, results.slice(1)), /result ids/);
   assert.throws(() => computeBenchmarkMetrics(fixture, [...results.slice(0, -1), results[0]]), /result ids/);
+});
+
+test("rejects incomplete evaluated result schemas instead of inventing zero metrics", () => {
+  const fixture = makeMetricFixture();
+  for (const key of ["scenarioStartAtMs", "firstStableAtMs", "emotionSwitchCount", "faceLostCount", "reacquireLatenciesMs", "inferenceSamplesMs", "fps"]) {
+    const results = makeLiteralResults(fixture);
+    delete results[0][key];
+    assert.throws(() => computeBenchmarkMetrics(fixture, results), /Evaluated result schema/, key);
+  }
 });
 
 test("scores every supported class as zero when the run abstains on all classes", () => {
