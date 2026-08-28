@@ -355,7 +355,8 @@ For every accepted classification frame:
 
 ```js
 hooks.pushBlendshapeHistory(state.blendshapeHistory, frame.blendshapes, frame.atMs, 400);
-const speaking = hooks.computeMouthOnlyActivation(state.blendshapeHistory, frame.atMs, 400).active;
+const mouthMotion = hooks.computeMouthOnlyActivation(state.blendshapeHistory, frame.atMs, 400);
+const speaking = mouthMotion.mouthMotion >= 0.1;
 const weighted = applySpeakingMouthWeight(frame.blendshapes, { isSpeaking: speaking && speakingAware, mouthWeight });
 const expressions = hooks.blendshapesToExpressions(weighted);
 const rawScores = hooks.normalizeRawScores(expressions);
@@ -363,7 +364,7 @@ const rawPercentages = hooks.toRoundedPercentages(rawScores, hooks.RAW_EMOTIONS)
 const calibration = hooks.calibrateEmotion(rawScores, rawPercentages, { trust: 1, multipleFaces: false, isSideFace: false });
 const gated = speakingAware
   ? gateSpeakingDecision({ decision: calibration.decision, blendshapes: weighted, isSpeaking: speaking, currentDecision: state.stabilizer.currentDecision })
-  : hooks.applyMouthOnlyGuard(calibration.decision, hooks.computeMouthOnlyActivation(state.blendshapeHistory, frame.atMs, 400), state.stabilizer.currentDecision);
+  : hooks.applyMouthOnlyGuard(calibration.decision, mouthMotion, state.stabilizer.currentDecision);
 ```
 
 Then feed the decision through the existing timestamp stabilizer. Count first acquisition separately from switches. Preserve the fixture snapshot. Use the current quality-block behavior identically for all Task 1 runs.
