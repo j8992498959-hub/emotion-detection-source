@@ -15,6 +15,13 @@ import {
   computeFacialRegionEvidence,
   gateSpeakingDecision,
 } from "./speaking-policy.mjs";
+import {
+  loadProductionHooks,
+} from "./runtime-harness.mjs";
+import {
+  runSpeakingAbSuite,
+  runSpeakingExperiment,
+} from "./run-ab.mjs";
 
 const EXPECTED_IDS = [
   "neutral",
@@ -461,6 +468,87 @@ test("keeps boundary evidence explicit and never forces Neutral", () => {
   });
   assert.equal(nonSpeaking.blocked, false);
   assert.equal(nonSpeaking.decision.key, "happy");
+});
+
+test("loads the real unmodified production emotion hooks", () => {
+  const hooks = loadProductionHooks(new URL("../../app.js", import.meta.url));
+  for (const name of [
+    "computeMouthOnlyActivation",
+    "applyMouthOnlyGuard",
+    "blendshapesToExpressions",
+    "calibrateEmotion",
+    "createEmotionStabilityState",
+    "advanceEmotionStability",
+  ]) {
+    assert.equal(typeof hooks[name], "function", name);
+  }
+});
+
+test("runs current and speaking-aware variants on the identical immutable fixture", () => {
+  const fixture = JSON.parse(fs.readFileSync(
+    new URL("../../fixtures/speaking-dual-routing-ab-v1.json", import.meta.url),
+    "utf8",
+  ));
+  const snapshot = JSON.stringify(fixture);
+  const hooks = loadProductionHooks(new URL("../../app.js", import.meta.url));
+  const control = runSpeakingExperiment({ fixture, hooks, mouthWeight: 1, speakingAware: false });
+  const candidate = runSpeakingExperiment({ fixture, hooks, mouthWeight: 0.7, speakingAware: true });
+  assert.equal(JSON.stringify(fixture), snapshot);
+  assert.deepEqual(control.metrics.scenarioIds, EXPECTED_IDS);
+  assert.deepEqual(candidate.metrics.scenarioIds, EXPECTED_IDS);
+  assert.equal(control.scenarioResults.length, 29);
+  assert.equal(candidate.scenarioResults.length, 29);
+  assert.deepEqual(control.configuration, { task: "speaking", speakingAware: false, mouthWeight: 1 });
+  assert.deepEqual(candidate.configuration, { task: "speaking", speakingAware: true, mouthWeight: 0.7 });
+  assert.equal(candidate.metrics.inferenceMeanMs, control.metrics.inferenceMeanMs);
+  assert.equal(candidate.metrics.inferenceP95Ms, control.metrics.inferenceP95Ms);
+  assert.equal(candidate.metrics.fpsMean, control.metrics.fpsMean);
+  assert.equal(candidate.scenarioResults.some(({ speakingFrameCount }) => speakingFrameCount > 0), true);
+  for (let index = 20; index < 29; index += 1) {
+    assert.equal(candidate.scenarioResults[index].predictedEmotion, control.scenarioResults[index].predictedEmotion);
+    assert.equal(candidate.scenarioResults[index].uncertaintyReason, control.scenarioResults[index].uncertaintyReason);
+  }
+});
+
+test("produces deterministic non-hard-coded 8/27 A/B evidence", () => {
+  const fixture = JSON.parse(fs.readFileSync(
+    new URL("../../fixtures/speaking-dual-routing-ab-v1.json", import.meta.url),
+    "utf8",
+  ));
+  const hooks = loadProductionHooks(new URL("../../app.js", import.meta.url));
+  const first = runSpeakingAbSuite({ fixture, hooks });
+  const second = runSpeakingAbSuite({ fixture, hooks });
+  assert.deepEqual(second, first);
+  assert.equal(first.control.metrics.neutralSpeakingFalsePositiveCount, 0);
+  assert.equal(first.selectedMouthWeight, null);
+  assert.equal(first.status, "NOT_RECOMMENDED_FOR_MERGE");
+  assert.equal(first.candidates.every(({ recommendation }) => (
+    recommendation.neutralSpeakingFalsePositiveReduction === null
+    && recommendation.status === "NOT_RECOMMENDED_FOR_MERGE"
+  )), true);
+
+  const mutated = structuredClone(fixture);
+  const neutralSpeaking = mutated.scenarios.find(({ id }) => id === "neutral-speaking");
+  for (const frame of neutralSpeaking.frames) {
+    Object.assign(frame.blendshapes, {
+      _neutral: 0.02,
+      browDownLeft: 0.95,
+      browDownRight: 0.95,
+      noseSneerLeft: 0.8,
+      noseSneerRight: 0.8,
+      mouthPressLeft: 0.95,
+      mouthPressRight: 0.95,
+    });
+  }
+  const mutatedRun = runSpeakingExperiment({
+    fixture: mutated,
+    hooks,
+    mouthWeight: 1,
+    speakingAware: false,
+  });
+  const originalNeutralSpeaking = first.control.scenarioResults.find(({ id }) => id === "neutral-speaking");
+  const mutatedNeutralSpeaking = mutatedRun.scenarioResults.find(({ id }) => id === "neutral-speaking");
+  assert.notEqual(mutatedNeutralSpeaking.predictedEmotion, originalNeutralSpeaking.predictedEmotion);
 });
 
 console.log(`✅ ${passed} Speaking/Dual Routing experiment tests passed.`);
