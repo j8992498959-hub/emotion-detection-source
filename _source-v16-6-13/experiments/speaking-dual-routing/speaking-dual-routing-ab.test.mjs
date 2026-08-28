@@ -22,6 +22,10 @@ import {
   runSpeakingAbSuite,
   runSpeakingExperiment,
 } from "./run-ab.mjs";
+import {
+  UNCERTAINTY_REASONS,
+  routeUncertainty,
+} from "./uncertainty-router.mjs";
 
 const EXPECTED_IDS = [
   "neutral",
@@ -549,6 +553,102 @@ test("produces deterministic non-hard-coded 8/27 A/B evidence", () => {
   const originalNeutralSpeaking = first.control.scenarioResults.find(({ id }) => id === "neutral-speaking");
   const mutatedNeutralSpeaking = mutatedRun.scenarioResults.find(({ id }) => id === "neutral-speaking");
   assert.notEqual(mutatedNeutralSpeaking.predictedEmotion, originalNeutralSpeaking.predictedEmotion);
+});
+
+function validRoutingInput(overrides = {}) {
+  return {
+    timestamp: 1000,
+    top1: { emotion: "happy", confidence: 0.46 },
+    top2: { emotion: "neutral", confidence: 0.43 },
+    confidenceMargin: 0.03,
+    faceQuality: 0.9,
+    qualityFlags: [],
+    trackingConfidence: null,
+    presenceConfidence: null,
+    yaw: 0.05,
+    temporalConsistency: 0.8,
+    facePresent: true,
+    frameValid: true,
+    ...overrides,
+  };
+}
+
+test("routes good-quality small-margin evidence to AMBIGUOUS_EMOTION", () => {
+  const result = routeUncertainty(validRoutingInput());
+  assert.equal(result.uncertaintyReason, UNCERTAINTY_REASONS.AMBIGUOUS_EMOTION);
+  assert.equal(result.currentEmotion, null);
+  assert.equal(result.allowTemporalUpdate, true);
+});
+
+test("routes severe quality failures to LOW_INPUT_QUALITY", () => {
+  const cases = [
+    { facePresent: false },
+    { frameValid: false },
+    { qualityFlags: ["sideFace"] },
+    { qualityFlags: ["dark"] },
+    { qualityFlags: ["blurry"] },
+    { qualityFlags: ["possibleOcclusion"] },
+    { qualityFlags: ["landmarkIncomplete"] },
+    { yaw: 0.35 },
+    { faceQuality: 0.49 },
+    { trackingConfidence: 0.299 },
+    { presenceConfidence: 0.299 },
+  ];
+  for (const override of cases) {
+    const result = routeUncertainty(validRoutingInput(override));
+    assert.equal(result.uncertaintyReason, UNCERTAINTY_REASONS.LOW_INPUT_QUALITY, JSON.stringify(override));
+    assert.equal(result.currentEmotion, null, JSON.stringify(override));
+    assert.equal(result.allowTemporalUpdate, false, JSON.stringify(override));
+  }
+});
+
+test("gives LOW_INPUT_QUALITY precedence over emotional ambiguity", () => {
+  const result = routeUncertainty(validRoutingInput({
+    qualityFlags: ["backlit"],
+    confidenceMargin: 0.01,
+    temporalConsistency: 0.2,
+  }));
+  assert.equal(result.uncertaintyReason, UNCERTAINTY_REASONS.LOW_INPUT_QUALITY);
+  assert.equal(result.currentEmotion, null);
+});
+
+test("routes stable good-quality evidence to NONE", () => {
+  const result = routeUncertainty(validRoutingInput({
+    confidenceMargin: 0.12,
+    temporalConsistency: 0.6,
+    trackingConfidence: 0.3,
+    presenceConfidence: 0.3,
+  }));
+  assert.equal(result.uncertaintyReason, UNCERTAINTY_REASONS.NONE);
+  assert.equal(result.currentEmotion, "happy");
+  assert.equal(result.allowTemporalUpdate, true);
+});
+
+test("preserves unavailable tracking and presence values as null", () => {
+  const result = routeUncertainty(validRoutingInput({ confidenceMargin: 0.2 }));
+  assert.equal(result.uncertaintyReason, UNCERTAINTY_REASONS.NONE);
+  assert.equal(result.diagnostic.trackingConfidence, null);
+  assert.equal(result.diagnostic.presenceConfidence, null);
+});
+
+test("emits the exact privacy-safe PoC diagnostic schema", () => {
+  const result = routeUncertainty(validRoutingInput());
+  assert.deepEqual(Object.keys(result.diagnostic).sort(), [
+    "confidenceMargin",
+    "faceQuality",
+    "presenceConfidence",
+    "temporalConsistency",
+    "timestamp",
+    "top1",
+    "top2",
+    "trackingConfidence",
+    "uncertaintyReason",
+    "yaw",
+  ]);
+  assert.throws(
+    () => routeUncertainty(validRoutingInput({ imageData: "forbidden" })),
+    /Unknown routing input: imageData/,
+  );
 });
 
 console.log(`✅ ${passed} Speaking/Dual Routing experiment tests passed.`);
