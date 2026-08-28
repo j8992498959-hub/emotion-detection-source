@@ -4,6 +4,12 @@ import {
   EXPERIMENT_SCENARIO_IDS,
   validateExperimentFixture,
 } from "./contract.mjs";
+import {
+  compareExperimentRuns,
+  computeExperimentMetrics,
+  evaluateTask1Recommendation,
+  evaluateTask2Recommendation,
+} from "./metrics.mjs";
 
 const EXPECTED_IDS = [
   "neutral",
@@ -183,4 +189,152 @@ test("loads and validates the immutable fixed 29-scenario fixture", () => {
   assert.equal(JSON.stringify(fixture), snapshot);
 });
 
-console.log(`✅ ${passed} Speaking/Dual Routing experiment contract tests passed.`);
+function makeMetricFixture() {
+  const fixture = makeValidFixture();
+  for (const scenario of fixture.scenarios.slice(4, 27)) {
+    if (scenario.category === "transition") continue;
+    scenario.category = "quality";
+    scenario.expectedEmotion = null;
+    scenario.expectedOutcome = "quality-blocked";
+  }
+  return fixture;
+}
+
+function makeMetricResults(fixture) {
+  const predictions = ["neutral", "happy", "uncertain", "happy"];
+  return fixture.scenarios.map((scenario, index) => ({
+    id: scenario.id,
+    evaluationStatus: scenario.evaluationStatus,
+    expectedOutcome: scenario.expectedOutcome,
+    expectedEmotion: scenario.expectedEmotion,
+    predictedEmotion: index < predictions.length ? predictions[index] : null,
+    temporalVerifiedEmotion: null,
+    uncertaintyReason: index === 2 ? "AMBIGUOUS_EMOTION" : "NONE",
+    scenarioStartAtMs: 0,
+    firstStableAtMs: index < predictions.length ? (index + 1) * 100 : null,
+    emotionSwitchCount: index === 3 ? 1 : 0,
+    inferenceSamplesMs: index < predictions.length ? [(index + 1) * 10] : [],
+    fps: 10,
+  }));
+}
+
+test("computes hand-verified confusion, abstention, latency and performance metrics", () => {
+  const fixture = makeMetricFixture();
+  const metrics = computeExperimentMetrics(fixture, makeMetricResults(fixture));
+  assert.deepEqual(metrics.confusionMatrix.neutral, { neutral: 1, happy: 0, angry: 0, sad: 0 });
+  assert.deepEqual(metrics.confusionMatrix.happy, { neutral: 0, happy: 1, angry: 0, sad: 0 });
+  assert.deepEqual(metrics.confusionMatrix.angry, { neutral: 0, happy: 0, angry: 0, sad: 0 });
+  assert.deepEqual(metrics.confusionMatrix.sad, { neutral: 0, happy: 1, angry: 0, sad: 0 });
+  assert.equal(metrics.validFrameCoverage, 0.75);
+  assert.equal(metrics.uncertainRate, 0.25);
+  assert.equal(metrics.falseEmotionCount, 1);
+  assert.equal(metrics.falseNegativeCount, 2);
+  assert.deepEqual(metrics.perClass.neutral, { tp: 1, fp: 0, fn: 0, precision: 1, recall: 1, f1: 1 });
+  assert.deepEqual(metrics.perClass.happy, { tp: 1, fp: 1, fn: 0, precision: 0.5, recall: 1, f1: 0.666667 });
+  assert.deepEqual(metrics.perClass.angry, { tp: 0, fp: 0, fn: 1, precision: null, recall: 0, f1: 0 });
+  assert.deepEqual(metrics.perClass.sad, { tp: 0, fp: 0, fn: 1, precision: null, recall: 0, f1: 0 });
+  assert.equal(metrics.macroF1, 0.416667);
+  assert.equal(metrics.emotionSwitchCount, 1);
+  assert.equal(metrics.decisionLatencyMeanMs, 150);
+  assert.equal(metrics.decisionLatencyP95Ms, 195);
+  assert.equal(metrics.inferenceMeanMs, 25);
+  assert.equal(metrics.inferenceP95Ms, 38.5);
+  assert.equal(metrics.fpsMean, 10);
+});
+
+test("computes compatible A/B deltas and rejects changed contracts", () => {
+  const fixture = makeMetricFixture();
+  const control = computeExperimentMetrics(fixture, makeMetricResults(fixture));
+  const improvedResults = makeMetricResults(fixture);
+  improvedResults[2].predictedEmotion = "angry";
+  improvedResults[2].firstStableAtMs = 300;
+  const experiment = computeExperimentMetrics(fixture, improvedResults);
+  const comparison = compareExperimentRuns(control, experiment);
+  assert.equal(comparison.delta.macroF1, 0.25);
+  assert.equal(comparison.delta.validFrameCoverage, 0.25);
+  assert.throws(
+    () => compareExperimentRuns(control, { ...experiment, benchmarkId: "changed" }),
+    /Incompatible experiment runs/,
+  );
+  assert.throws(
+    () => compareExperimentRuns(control, { ...experiment, scenarioIds: [...experiment.scenarioIds].reverse() }),
+    /Incompatible experiment runs/,
+  );
+  assert.throws(
+    () => compareExperimentRuns(control, { ...experiment, expectedOutcomes: experiment.expectedOutcomes.map(() => "emotion") }),
+    /Incompatible experiment runs/,
+  );
+  assert.throws(
+    () => compareExperimentRuns(control, { ...experiment, evaluationStatuses: experiment.evaluationStatuses.map(() => "EVALUATED") }),
+    /Incompatible experiment runs/,
+  );
+});
+
+test("keeps proxy and non-classification cases out of invented acoustic claims", () => {
+  const fixture = makeMetricFixture();
+  const metrics = computeExperimentMetrics(fixture, makeMetricResults(fixture));
+  assert.equal(metrics.classificationEligibleCount, 4);
+  assert.equal(metrics.proxyScenarioCount, 2);
+  assert.equal(Object.hasOwn(metrics, "acousticAccuracy"), false);
+});
+
+test("rejects media payloads in experiment results", () => {
+  const fixture = makeMetricFixture();
+  const results = makeMetricResults(fixture);
+  results[0].imageData = "forbidden";
+  assert.throws(() => computeExperimentMetrics(fixture, results), /Forbidden result payload key: imageData/);
+});
+
+test("applies Task 1 recommendation guardrails without inventing zero-baseline improvement", () => {
+  const control = {
+    neutralSpeakingFalsePositiveCount: 4,
+    speakingRecall: { happy: 0.9, angry: 0.9, sad: 0.9 },
+    silentRecall: { neutral: 1, happy: 0.9, angry: 0.9, sad: 0.9 },
+    macroF1: 0.8,
+    validFrameCoverage: 0.9,
+    uncertainRate: 0.1,
+  };
+  const candidate = {
+    neutralSpeakingFalsePositiveCount: 2,
+    speakingRecall: { happy: 0.86, angry: 0.86, sad: 0.86 },
+    silentRecall: { neutral: 1, happy: 0.9, angry: 0.9, sad: 0.9 },
+    macroF1: 0.81,
+    validFrameCoverage: 0.86,
+    uncertainRate: 0.14,
+  };
+  const recommendation = evaluateTask1Recommendation(control, candidate);
+  assert.equal(recommendation.neutralSpeakingFalsePositiveReduction, 0.5);
+  assert.equal(recommendation.status, "MERGE_RECOMMENDED");
+  const zeroBaseline = evaluateTask1Recommendation(
+    { ...control, neutralSpeakingFalsePositiveCount: 0 },
+    { ...candidate, neutralSpeakingFalsePositiveCount: 0 },
+  );
+  assert.equal(zeroBaseline.neutralSpeakingFalsePositiveReduction, null);
+  assert.equal(zeroBaseline.status, "NOT_RECOMMENDED_FOR_MERGE");
+});
+
+test("applies Task 2 rejection, coverage and ambiguity guardrails", () => {
+  const control = {
+    falseEmotionCount: 10,
+    macroF1: 0.8,
+    validFrameCoverage: 0.9,
+    ambiguousVerifiedAccuracy: 0.79,
+  };
+  const candidate = {
+    falseEmotionCount: 7,
+    macroF1: 0.81,
+    validFrameCoverage: 0.86,
+    ambiguousVerifiedAccuracy: 0.8,
+    lowQualityCorrectRejectCount: 19,
+    lowQualityRejectCount: 20,
+    validLowQualityFalseRejectCount: 1,
+    validFrameCount: 100,
+  };
+  const recommendation = evaluateTask2Recommendation(control, candidate);
+  assert.equal(recommendation.falseEmotionReduction, 0.3);
+  assert.equal(recommendation.lowQualityRejectionPrecision, 0.95);
+  assert.equal(recommendation.validFrameFalseRejectRate, 0.01);
+  assert.equal(recommendation.status, "MERGE_RECOMMENDED");
+});
+
+console.log(`✅ ${passed} Speaking/Dual Routing experiment tests passed.`);
