@@ -54,7 +54,7 @@ From `_source-v16-6-13` run each existing root test in workflow order using:
 $node = 'C:\Users\user\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe'
 $tests = @(
   'test-compat.mjs','test-accuracy.mjs','test-maintenance.mjs','test-acceptance.mjs',
-  'test-reacquire.mjs','test-blur.mjs','test-replay.mjs','test-release-guards.mjs',
+  'test-reacquire.mjs','test-blur.mjs','replay-test.mjs','test-release-guards.mjs',
   'test-offline-package.mjs','test-stability-quality.mjs',
   'test-timestamp-speech-diagnostics.mjs','test-baseline-normalization-ab.mjs',
   'test-unified-regression-benchmark.mjs'
