@@ -10,6 +10,11 @@ import {
   evaluateTask1Recommendation,
   evaluateTask2Recommendation,
 } from "./metrics.mjs";
+import {
+  applySpeakingMouthWeight,
+  computeFacialRegionEvidence,
+  gateSpeakingDecision,
+} from "./speaking-policy.mjs";
 
 const EXPECTED_IDS = [
   "neutral",
@@ -335,6 +340,127 @@ test("applies Task 2 rejection, coverage and ambiguity guardrails", () => {
   assert.equal(recommendation.lowQualityRejectionPrecision, 0.95);
   assert.equal(recommendation.validFrameFalseRejectRate, 0.01);
   assert.equal(recommendation.status, "MERGE_RECOMMENDED");
+});
+
+const makeDecision = (key) => ({
+  key,
+  label: key,
+  confidence: 70,
+  confidenceLevel: "high",
+  isUncertain: false,
+  auxiliary: "none",
+  reason: "",
+});
+
+test("scales only articulation-prone mouth inputs while speaking", () => {
+  const input = {
+    jawOpen: 0.8,
+    mouthPressLeft: 0.6,
+    mouthSmileLeft: 0.4,
+    browDownLeft: 0.7,
+    cheekSquintLeft: 0.5,
+  };
+  const snapshot = structuredClone(input);
+  assert.deepEqual(applySpeakingMouthWeight(input, { isSpeaking: false, mouthWeight: 0.4 }), input);
+  const weighted = applySpeakingMouthWeight(input, { isSpeaking: true, mouthWeight: 0.7 });
+  assert.equal(weighted.jawOpen, 0.56);
+  assert.equal(weighted.mouthPressLeft, 0.42);
+  assert.equal(weighted.mouthSmileLeft, 0.4);
+  assert.equal(weighted.browDownLeft, 0.7);
+  assert.equal(weighted.cheekSquintLeft, 0.5);
+  assert.deepEqual(input, snapshot);
+  assert.throws(
+    () => applySpeakingMouthWeight(input, { isSpeaking: true, mouthWeight: 1.1 }),
+    /mouthWeight/,
+  );
+});
+
+test("separates mouth, eye, brow, cheek and nose evidence", () => {
+  const evidence = computeFacialRegionEvidence({
+    mouthSmileLeft: 0.8,
+    mouthSmileRight: 0.6,
+    eyeSquintLeft: 0.4,
+    eyeSquintRight: 0.2,
+    browDownLeft: 0.7,
+    browDownRight: 0.5,
+    cheekSquintLeft: 0.5,
+    cheekSquintRight: 0.3,
+    noseSneerLeft: 0.3,
+    noseSneerRight: 0.1,
+  });
+  assert.equal(evidence.mouth, 0.7);
+  assert.equal(evidence.eye, 0.3);
+  assert.equal(evidence.brow, 0.6);
+  assert.equal(evidence.cheek, 0.4);
+  assert.equal(evidence.nose, 0.2);
+});
+
+test("blocks speaking Happy Angry and Sad candidates that only have mouth evidence", () => {
+  const previous = makeDecision("neutral");
+  const cases = [
+    ["happy", { mouthSmileLeft: 0.8, mouthSmileRight: 0.8 }],
+    ["angry", { mouthPressLeft: 0.8, mouthPressRight: 0.8 }],
+    ["sad", { mouthFrownLeft: 0.8, mouthFrownRight: 0.8 }],
+  ];
+  for (const [key, blendshapes] of cases) {
+    const result = gateSpeakingDecision({
+      decision: makeDecision(key),
+      blendshapes,
+      isSpeaking: true,
+      currentDecision: previous,
+    });
+    assert.equal(result.blocked, true, key);
+    assert.equal(result.decision.key, "uncertain", key);
+    assert.equal(result.decision.reason, "speaking-mouth-only", key);
+    assert.deepEqual(result.reliableState, previous, key);
+  }
+});
+
+test("allows speaking emotions with the required non-mouth corroboration", () => {
+  const cases = [
+    ["happy", {
+      mouthSmileLeft: 0.8, mouthSmileRight: 0.8,
+      cheekSquintLeft: 0.3, cheekSquintRight: 0.3,
+    }],
+    ["angry", {
+      mouthPressLeft: 0.8, mouthPressRight: 0.8,
+      browDownLeft: 0.4, browDownRight: 0.4,
+      noseSneerLeft: 0.25, noseSneerRight: 0.25,
+    }],
+    ["sad", {
+      mouthFrownLeft: 0.8, mouthFrownRight: 0.8,
+      browInnerUp: 0.4,
+      eyeLookDownLeft: 0.2, eyeLookDownRight: 0.2,
+    }],
+  ];
+  for (const [key, blendshapes] of cases) {
+    const decision = makeDecision(key);
+    const result = gateSpeakingDecision({ decision, blendshapes, isSpeaking: true, currentDecision: null });
+    assert.equal(result.blocked, false, key);
+    assert.deepEqual(result.decision, decision, key);
+  }
+});
+
+test("keeps boundary evidence explicit and never forces Neutral", () => {
+  const justBelow = gateSpeakingDecision({
+    decision: makeDecision("happy"),
+    blendshapes: {
+      mouthSmileLeft: 0.8, mouthSmileRight: 0.8,
+      cheekSquintLeft: 0.299, cheekSquintRight: 0.299,
+    },
+    isSpeaking: true,
+    currentDecision: makeDecision("neutral"),
+  });
+  assert.equal(justBelow.blocked, true);
+  assert.equal(justBelow.decision.key, "uncertain");
+  const nonSpeaking = gateSpeakingDecision({
+    decision: makeDecision("happy"),
+    blendshapes: { mouthSmileLeft: 0.8, mouthSmileRight: 0.8 },
+    isSpeaking: false,
+    currentDecision: makeDecision("neutral"),
+  });
+  assert.equal(nonSpeaking.blocked, false);
+  assert.equal(nonSpeaking.decision.key, "happy");
 });
 
 console.log(`✅ ${passed} Speaking/Dual Routing experiment tests passed.`);
