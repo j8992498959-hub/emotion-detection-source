@@ -40,6 +40,7 @@ jobs:
             "test-stability-quality.mjs"
             "test-timestamp-speech-diagnostics.mjs"
             "test-baseline-normalization-ab.mjs"
+            "test-unified-regression-benchmark.mjs"
             "diag-run.mjs"
           )
           for test_file in "${TESTS[@]}"; do
