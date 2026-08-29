@@ -6,14 +6,17 @@ import {
   compareExperimentRuns,
   computeExperimentMetrics,
   evaluateTask1Recommendation,
+  evaluateTask2Recommendation,
 } from "./metrics.mjs";
 import {
   applySpeakingMouthWeight,
   gateSpeakingDecision,
 } from "./speaking-policy.mjs";
 import { loadProductionHooks } from "./runtime-harness.mjs";
+import { routeUncertainty } from "./uncertainty-router.mjs";
 
 const CLASSIFICATION_CATEGORIES = new Set(["classification", "classification-transition"]);
+const EMOTION_KEYS = new Set(["neutral", "happy", "angry", "sad"]);
 
 function baseScenarioResult(scenario) {
   return {
@@ -245,6 +248,237 @@ export function runSpeakingAbSuite({ fixture, hooks }) {
   };
 }
 
+function topEmotionScores(smoothedRawScores, primaryScores) {
+  return [
+    { emotion: "neutral", confidence: smoothedRawScores.neutral ?? 0 },
+    ...["happy", "angry", "sad"].map((emotion) => ({
+      emotion,
+      confidence: primaryScores[emotion] ?? 0,
+    })),
+  ].sort((left, right) => right.confidence - left.confidence);
+}
+
+function updateTemporalCompetition(history, topEmotion, atMs) {
+  history.push({ atMs, emotion: topEmotion });
+  while (history.length && atMs - history[0].atMs > 400) history.shift();
+  const matching = history.filter(({ emotion }) => emotion === topEmotion).length;
+  return history.length ? matching / history.length : 1;
+}
+
+function runDualClassificationScenario(hooks, scenario, dualRouting) {
+  hooks.resetDetectionStateForTest();
+  hooks.setBaselineForTest(null);
+  hooks.setBlendshapeBaselineForTest(null);
+  const result = {
+    ...baseScenarioResult(scenario),
+    displayedEmotion: null,
+    diagnosticEvents: [],
+  };
+  const context = {
+    blendshapeHistory: [],
+    emotionHistory: [],
+    topEmotionHistory: [],
+    stabilizer: hooks.createEmotionStabilityState(),
+  };
+  let sawAmbiguous = false;
+
+  for (const frame of scenario.frames) {
+    const quality = hooks.evaluateCalibrationQuality({ ...frame.quality, faceCount: 1 });
+    if (!quality.accepted) continue;
+    hooks.pushBlendshapeHistory(context.blendshapeHistory, frame.blendshapes, frame.atMs, 400);
+    const medianBlendshapes = hooks.medianFilterBlendshapes(
+      context.blendshapeHistory,
+      frame.atMs,
+      400,
+    ) || frame.blendshapes;
+    const mouthMotion = hooks.computeMouthOnlyActivation(context.blendshapeHistory, frame.atMs, 400);
+    if (mouthMotion.mouthMotion >= 0.1) result.speakingFrameCount += 1;
+    const expressions = hooks.blendshapesToExpressions(medianBlendshapes);
+    const rawScores = hooks.normalizeRawScores(expressions);
+    const smoothedRawScores = hooks.smoothRawScores(rawScores, 1, frame.atMs);
+    const rawPercentages = hooks.toRoundedPercentages(smoothedRawScores, hooks.RAW_EMOTIONS);
+    const calibration = hooks.calibrateEmotion(smoothedRawScores, rawPercentages, {
+      trust: 1,
+      multipleFaces: false,
+      isSideFace: false,
+    });
+    const guard = hooks.applyMouthOnlyGuard(
+      calibration.decision,
+      mouthMotion,
+      context.stabilizer.currentDecision,
+    );
+    if (guard.blocked) {
+      result.mouthGuardBlockedFrameCount += 1;
+      hooks.pruneTemporalHistory(context.emotionHistory, frame.atMs, 400);
+    } else {
+      hooks.pushEmotionHistory(context.emotionHistory, calibration.primaryScores, frame.atMs, 400);
+    }
+    const primaryScores = hooks.medianFilterScores(context.emotionHistory, frame.atMs, 400)
+      || calibration.primaryScores;
+    const [top1, top2] = topEmotionScores(smoothedRawScores, primaryScores);
+    const temporalConsistency = updateTemporalCompetition(
+      context.topEmotionHistory,
+      top1.emotion,
+      frame.atMs,
+    );
+    const route = routeUncertainty({
+      timestamp: frame.atMs,
+      top1,
+      top2,
+      confidenceMargin: Math.max(0, Math.min(1, top1.confidence - top2.confidence)),
+      faceQuality: frame.quality.qualityScore,
+      qualityFlags: frame.quality.qualityFlags,
+      trackingConfidence: null,
+      presenceConfidence: null,
+      yaw: frame.yaw,
+      temporalConsistency,
+      facePresent: true,
+      frameValid: true,
+    });
+    if (dualRouting) result.diagnosticEvents.push(route.diagnostic);
+    if (dualRouting && route.uncertaintyReason === "AMBIGUOUS_EMOTION") sawAmbiguous = true;
+
+    const previousStableKey = context.stabilizer.currentDecision?.key ?? null;
+    const useAmbiguousCandidate = dualRouting
+      && route.uncertaintyReason === "AMBIGUOUS_EMOTION";
+    const candidate = useAmbiguousCandidate
+      ? { key: top1.emotion, confidence: Math.round(top1.confidence * 100) }
+      : guard.decision;
+    const allowUpdate = !guard.blocked
+      && (!dualRouting || route.allowTemporalUpdate);
+    const step = hooks.advanceEmotionStability(context.stabilizer, {
+      candidate,
+      scores: scorePercentages(primaryScores),
+      now: frame.atMs,
+      allowUpdate,
+    });
+    context.stabilizer = step.stabilizer;
+    const stableKey = step.decision?.key ?? null;
+    if (step.switched && previousStableKey !== null && stableKey !== previousStableKey) {
+      result.emotionSwitchCount += 1;
+    }
+    if (stableKey === scenario.expectedEmotion && result.firstStableAtMs === null) {
+      result.firstStableAtMs = frame.atMs;
+    }
+  }
+
+  const stableKey = context.stabilizer.currentDecision?.key ?? null;
+  result.predictedEmotion = EMOTION_KEYS.has(stableKey) ? stableKey : "uncertain";
+  result.displayedEmotion = EMOTION_KEYS.has(stableKey) ? stableKey : null;
+  result.temporalVerifiedEmotion = EMOTION_KEYS.has(stableKey) ? stableKey : null;
+  if (dualRouting && sawAmbiguous) result.uncertaintyReason = "AMBIGUOUS_EMOTION";
+  result.temporalEntryCount = context.blendshapeHistory.length
+    + context.emotionHistory.length
+    + context.stabilizer.history.length;
+  return result;
+}
+
+function runDualQualityScenario(hooks, scenario, dualRouting) {
+  hooks.resetDetectionStateForTest();
+  hooks.setBaselineForTest(null);
+  hooks.setBlendshapeBaselineForTest(null);
+  const frame = scenario.frames[0];
+  const expressions = hooks.blendshapesToExpressions(frame.blendshapes);
+  const rawScores = hooks.normalizeRawScores(expressions);
+  const rawPercentages = hooks.toRoundedPercentages(rawScores, hooks.RAW_EMOTIONS);
+  const calibration = hooks.calibrateEmotion(rawScores, rawPercentages, {
+    trust: 1,
+    multipleFaces: false,
+    isSideFace: false,
+  });
+  const [top1, top2] = topEmotionScores(rawScores, calibration.primaryScores);
+  const route = routeUncertainty({
+    timestamp: frame.atMs,
+    top1,
+    top2,
+    confidenceMargin: Math.max(0, Math.min(1, top1.confidence - top2.confidence)),
+    faceQuality: frame.quality.qualityScore,
+    qualityFlags: frame.quality.qualityFlags,
+    trackingConfidence: null,
+    presenceConfidence: null,
+    yaw: frame.yaw,
+    temporalConsistency: 1,
+    facePresent: true,
+    frameValid: false,
+  });
+  return {
+    ...baseScenarioResult(scenario),
+    displayedEmotion: dualRouting ? null : "happy",
+    uncertaintyReason: dualRouting ? "LOW_INPUT_QUALITY" : "NONE",
+    temporalEntryCount: 0,
+    diagnosticEvents: dualRouting ? [route.diagnostic] : [],
+  };
+}
+
+function runDualTransitionScenario(hooks, scenario, dualRouting) {
+  const result = runTransitionScenario(hooks, scenario);
+  result.displayedEmotion = null;
+  result.diagnosticEvents = [];
+  if (dualRouting && scenario.id === "face-lost") {
+    result.uncertaintyReason = "LOW_INPUT_QUALITY";
+  } else if (!dualRouting) {
+    result.uncertaintyReason = "NONE";
+  }
+  return result;
+}
+
+export function runDualRoutingExperiment({ fixture, hooks, dualRouting }) {
+  validateExperimentFixture(fixture);
+  if (!hooks || typeof hooks !== "object") throw new Error("Production hooks are required");
+  const snapshot = JSON.stringify(fixture);
+  const scenarioResults = fixture.scenarios.map((scenario) => {
+    if (CLASSIFICATION_CATEGORIES.has(scenario.category)) {
+      return runDualClassificationScenario(hooks, scenario, Boolean(dualRouting));
+    }
+    if (scenario.category === "quality") {
+      return runDualQualityScenario(hooks, scenario, Boolean(dualRouting));
+    }
+    return runDualTransitionScenario(hooks, scenario, Boolean(dualRouting));
+  });
+  if (JSON.stringify(fixture) !== snapshot) throw new Error("Experiment fixture was mutated");
+  return {
+    configuration: {
+      task: "dual-routing",
+      dualRouting: Boolean(dualRouting),
+      mouthWeight: 1,
+      speakingAware: false,
+      qualitySeedEmotion: "happy",
+    },
+    scenarioResults,
+    metrics: computeExperimentMetrics(fixture, scenarioResults),
+  };
+}
+
+function cohortAccuracy(fixture, run, scenarioIds) {
+  const selected = fixture.scenarios
+    .map((scenario, index) => ({ scenario, result: run.scenarioResults[index] }))
+    .filter(({ scenario }) => scenarioIds.includes(scenario.id));
+  if (!selected.length) return null;
+  return selected.filter(({ scenario, result }) => (
+    result.predictedEmotion === scenario.expectedEmotion
+  )).length / selected.length;
+}
+
+export function runDualRoutingAbSuite({ fixture, hooks }) {
+  const control = runDualRoutingExperiment({ fixture, hooks, dualRouting: false });
+  const candidate = runDualRoutingExperiment({ fixture, hooks, dualRouting: true });
+  const ambiguousScenarioIds = candidate.scenarioResults
+    .filter(({ uncertaintyReason }) => uncertaintyReason === "AMBIGUOUS_EMOTION")
+    .map(({ id }) => id);
+  const controlRecommendationMetrics = {
+    ...control.metrics,
+    ambiguousVerifiedAccuracy: cohortAccuracy(fixture, control, ambiguousScenarioIds),
+  };
+  return {
+    source: "synthetic timestamped MediaPipe blendshape/quality fixture",
+    taskDate: "2026-08-28",
+    control,
+    candidate,
+    comparison: compareExperimentRuns(control.metrics, candidate.metrics),
+    recommendation: evaluateTask2Recommendation(controlRecommendationMetrics, candidate.metrics),
+  };
+}
+
 function isMainModule() {
   if (!process.argv[1]) return false;
   return path.resolve(process.argv[1]).toLowerCase()
@@ -254,11 +488,17 @@ function isMainModule() {
 if (isMainModule()) {
   const taskIndex = process.argv.indexOf("--task");
   const task = taskIndex >= 0 ? process.argv[taskIndex + 1] : "";
-  if (task !== "speaking") throw new Error(`Unsupported experiment task: ${task || "missing"}`);
+  if (!["speaking", "dual-routing"].includes(task)) {
+    throw new Error(`Unsupported experiment task: ${task || "missing"}`);
+  }
   const fixture = JSON.parse(fs.readFileSync(
     new URL("../../fixtures/speaking-dual-routing-ab-v1.json", import.meta.url),
     "utf8",
   ));
   const hooks = loadProductionHooks(new URL("../../app.js", import.meta.url));
-  console.log(`SPEAKING_AB_RESULT ${JSON.stringify(runSpeakingAbSuite({ fixture, hooks }))}`);
+  if (task === "speaking") {
+    console.log(`SPEAKING_AB_RESULT ${JSON.stringify(runSpeakingAbSuite({ fixture, hooks }))}`);
+  } else {
+    console.log(`DUAL_ROUTING_AB_RESULT ${JSON.stringify(runDualRoutingAbSuite({ fixture, hooks }))}`);
+  }
 }

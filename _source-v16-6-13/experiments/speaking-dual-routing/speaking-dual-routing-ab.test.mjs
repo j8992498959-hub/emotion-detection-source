@@ -19,6 +19,8 @@ import {
   loadProductionHooks,
 } from "./runtime-harness.mjs";
 import {
+  runDualRoutingAbSuite,
+  runDualRoutingExperiment,
   runSpeakingAbSuite,
   runSpeakingExperiment,
 } from "./run-ab.mjs";
@@ -299,6 +301,28 @@ test("rejects media payloads in experiment results", () => {
   const results = makeMetricResults(fixture);
   results[0].imageData = "forbidden";
   assert.throws(() => computeExperimentMetrics(fixture, results), /Forbidden result payload key: imageData/);
+});
+
+test("counts a retained emotion on a quality-blocked input as a stale false emotion", () => {
+  const fixture = makeMetricFixture();
+  const results = makeMetricResults(fixture);
+  results[4].displayedEmotion = "happy";
+  const metrics = computeExperimentMetrics(fixture, results);
+  assert.equal(metrics.classificationFalseEmotionCount, 1);
+  assert.equal(metrics.staleQualityEmotionCount, 1);
+  assert.equal(metrics.falseEmotionCount, 2);
+});
+
+test("counts unresolved ambiguous cases in temporal verification accuracy", () => {
+  const fixture = makeMetricFixture();
+  const results = makeMetricResults(fixture);
+  results[0].uncertaintyReason = "AMBIGUOUS_EMOTION";
+  results[0].temporalVerifiedEmotion = "neutral";
+  results[1].uncertaintyReason = "AMBIGUOUS_EMOTION";
+  results[1].temporalVerifiedEmotion = null;
+  const metrics = computeExperimentMetrics(fixture, results);
+  assert.equal(metrics.ambiguousEmotionCount, 3);
+  assert.equal(metrics.ambiguousVerifiedAccuracy, 0.333333);
 });
 
 test("applies Task 1 recommendation guardrails without inventing zero-baseline improvement", () => {
@@ -649,6 +673,61 @@ test("emits the exact privacy-safe PoC diagnostic schema", () => {
     () => routeUncertainty(validRoutingInput({ imageData: "forbidden" })),
     /Unknown routing input: imageData/,
   );
+});
+
+test("runs current and dual routing with identical emotion and speaking parameters", () => {
+  const fixture = JSON.parse(fs.readFileSync(
+    new URL("../../fixtures/speaking-dual-routing-ab-v1.json", import.meta.url),
+    "utf8",
+  ));
+  const snapshot = JSON.stringify(fixture);
+  const hooks = loadProductionHooks(new URL("../../app.js", import.meta.url));
+  const control = runDualRoutingExperiment({ fixture, hooks, dualRouting: false });
+  const candidate = runDualRoutingExperiment({ fixture, hooks, dualRouting: true });
+  assert.equal(JSON.stringify(fixture), snapshot);
+  assert.deepEqual(control.configuration, {
+    task: "dual-routing",
+    dualRouting: false,
+    mouthWeight: 1,
+    speakingAware: false,
+    qualitySeedEmotion: "happy",
+  });
+  assert.deepEqual(candidate.configuration, {
+    task: "dual-routing",
+    dualRouting: true,
+    mouthWeight: 1,
+    speakingAware: false,
+    qualitySeedEmotion: "happy",
+  });
+  assert.equal(candidate.metrics.inferenceMeanMs, control.metrics.inferenceMeanMs);
+  assert.equal(candidate.metrics.inferenceP95Ms, control.metrics.inferenceP95Ms);
+  assert.equal(candidate.metrics.fpsMean, control.metrics.fpsMean);
+  for (let index = 0; index < 20; index += 1) {
+    assert.deepEqual(candidate.scenarioResults[index].inferenceSamplesMs, control.scenarioResults[index].inferenceSamplesMs);
+  }
+  for (let index = 20; index < 27; index += 1) {
+    assert.equal(control.scenarioResults[index].displayedEmotion, "happy");
+    assert.equal(candidate.scenarioResults[index].displayedEmotion, null);
+    assert.equal(candidate.scenarioResults[index].uncertaintyReason, "LOW_INPUT_QUALITY");
+    assert.equal(candidate.scenarioResults[index].temporalEntryCount, 0);
+  }
+});
+
+test("produces deterministic specialized 8/28 A/B evidence", () => {
+  const fixture = JSON.parse(fs.readFileSync(
+    new URL("../../fixtures/speaking-dual-routing-ab-v1.json", import.meta.url),
+    "utf8",
+  ));
+  const hooks = loadProductionHooks(new URL("../../app.js", import.meta.url));
+  const first = runDualRoutingAbSuite({ fixture, hooks });
+  const second = runDualRoutingAbSuite({ fixture, hooks });
+  assert.deepEqual(second, first);
+  assert.equal(first.control.metrics.staleQualityEmotionCount, 7);
+  assert.equal(first.candidate.metrics.staleQualityEmotionCount, 0);
+  assert.equal(first.candidate.metrics.lowQualityRejectionPrecision, 1);
+  assert.equal(first.candidate.metrics.validFrameFalseRejectRate, 0);
+  assert.equal(first.candidate.metrics.lowInputQualityCount >= 8, true);
+  assert.equal(first.candidate.metrics.ambiguousEmotionCount > 0, true);
 });
 
 console.log(`✅ ${passed} Speaking/Dual Routing experiment tests passed.`);

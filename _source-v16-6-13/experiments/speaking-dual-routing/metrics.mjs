@@ -101,6 +101,11 @@ function validateResultContract(fixture, results) {
       && !EXPERIMENT_EMOTION_CLASSES.includes(result.temporalVerifiedEmotion)) {
       throw new Error(`Invalid temporal verification for ${scenario.id}`);
     }
+    if (Object.hasOwn(result, "displayedEmotion")
+      && result.displayedEmotion !== null
+      && !EXPERIMENT_EMOTION_CLASSES.includes(result.displayedEmotion)) {
+      throw new Error(`Invalid displayed emotion for ${scenario.id}`);
+    }
     if (!UNCERTAINTY_REASONS.has(result.uncertaintyReason)
       || !Number.isFinite(result.scenarioStartAtMs)
       || (result.firstStableAtMs !== null && !Number.isFinite(result.firstStableAtMs))
@@ -127,7 +132,7 @@ export function computeExperimentMetrics(fixture, results) {
   const confusionMatrix = emptyConfusionMatrix();
   let classifiedCount = 0;
   let uncertainCount = 0;
-  let falseEmotionCount = 0;
+  let classificationFalseEmotionCount = 0;
   let falseNegativeCount = 0;
 
   for (const { scenario, result } of classification) {
@@ -135,7 +140,7 @@ export function computeExperimentMetrics(fixture, results) {
       classifiedCount += 1;
       confusionMatrix[scenario.expectedEmotion][result.predictedEmotion] += 1;
       if (result.predictedEmotion !== scenario.expectedEmotion) {
-        falseEmotionCount += 1;
+        classificationFalseEmotionCount += 1;
         falseNegativeCount += 1;
       }
     } else {
@@ -173,6 +178,10 @@ export function computeExperimentMetrics(fixture, results) {
   const lowQuality = paired.filter(({ result }) => result.uncertaintyReason === "LOW_INPUT_QUALITY");
   const lowQualityCorrect = lowQuality.filter(({ scenario }) => !CLASSIFICATION_CATEGORIES.has(scenario.category));
   const lowQualityFalse = lowQuality.filter(({ scenario }) => CLASSIFICATION_CATEGORIES.has(scenario.category));
+  const staleQualityEmotionCount = paired.filter(({ scenario, result }) => (
+    scenario.category === "quality" && EXPERIMENT_EMOTION_CLASSES.includes(result.displayedEmotion)
+  )).length;
+  const falseEmotionCount = classificationFalseEmotionCount + staleQualityEmotionCount;
 
   return {
     benchmarkId: fixture.benchmarkId,
@@ -189,8 +198,10 @@ export function computeExperimentMetrics(fixture, results) {
     confusionMatrix,
     perClass,
     macroF1: mean(EXPERIMENT_EMOTION_CLASSES.map((emotion) => perClass[emotion].f1)),
+    classificationFalseEmotionCount,
+    staleQualityEmotionCount,
     falseEmotionCount,
-    falseEmotionRate: classification.length ? round(falseEmotionCount / classification.length) : null,
+    falseEmotionRate: paired.length ? round(falseEmotionCount / paired.length) : null,
     falseNegativeCount,
     emotionSwitchCount: paired.reduce((sum, { result }) => sum + result.emotionSwitchCount, 0),
     decisionLatencyMeanMs: mean(decisionLatencies),
@@ -213,10 +224,10 @@ export function computeExperimentMetrics(fixture, results) {
     ])),
     ambiguousEmotionCount: ambiguous.length,
     lowInputQualityCount: lowQuality.length,
-    ambiguousVerifiedAccuracy: ambiguousVerified.length
+    ambiguousVerifiedAccuracy: ambiguous.length
       ? round(ambiguousVerified.filter(({ scenario, result }) => (
         result.temporalVerifiedEmotion === scenario.expectedEmotion
-      )).length / ambiguousVerified.length)
+      )).length / ambiguous.length)
       : null,
     lowQualityRejectCount: lowQuality.length,
     lowQualityCorrectRejectCount: lowQualityCorrect.length,
