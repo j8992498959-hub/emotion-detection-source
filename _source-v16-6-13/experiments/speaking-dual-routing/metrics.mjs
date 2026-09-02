@@ -1,4 +1,5 @@
 import {
+  computeFixtureHash,
   EXPERIMENT_EMOTION_CLASSES,
   EXPERIMENT_SCENARIO_IDS,
   validateExperimentFixture,
@@ -186,7 +187,9 @@ export function computeExperimentMetrics(fixture, results) {
   return {
     benchmarkId: fixture.benchmarkId,
     schemaVersion: fixture.schemaVersion,
+    fixtureHash: computeFixtureHash(fixture),
     scenarioIds: fixture.scenarios.map(({ id }) => id),
+    expectedLabels: fixture.scenarios.map(({ expectedLabel }) => expectedLabel),
     expectedEmotions: fixture.scenarios.map(({ expectedEmotion }) => expectedEmotion),
     expectedOutcomes: fixture.scenarios.map(({ expectedOutcome }) => expectedOutcome),
     evaluationStatuses: fixture.scenarios.map(({ evaluationStatus }) => evaluationStatus),
@@ -241,7 +244,9 @@ function compatibleContract(run) {
   return JSON.stringify({
     benchmarkId: run?.benchmarkId,
     schemaVersion: run?.schemaVersion,
+    fixtureHash: run?.fixtureHash,
     scenarioIds: run?.scenarioIds,
+    expectedLabels: run?.expectedLabels,
     expectedEmotions: run?.expectedEmotions,
     expectedOutcomes: run?.expectedOutcomes,
     evaluationStatuses: run?.evaluationStatuses,

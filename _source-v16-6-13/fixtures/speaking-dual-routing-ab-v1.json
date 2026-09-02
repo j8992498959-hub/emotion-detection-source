@@ -8,9 +8,96 @@
     "angry",
     "sad"
   ],
+  "qualitySetup": {
+    "expectedStableEmotion": "happy",
+    "frames": [
+      {
+        "atMs": -500,
+        "blendshapes": {
+          "_neutral": 0.05,
+          "mouthSmileLeft": 0.85,
+          "mouthSmileRight": 0.85,
+          "cheekSquintLeft": 0.65,
+          "cheekSquintRight": 0.65
+        },
+        "quality": {
+          "qualityScore": 0.95,
+          "qualityFlags": []
+        },
+        "yaw": 0,
+        "inferenceMs": 20
+      },
+      {
+        "atMs": -400,
+        "blendshapes": {
+          "_neutral": 0.05,
+          "mouthSmileLeft": 0.85,
+          "mouthSmileRight": 0.85,
+          "cheekSquintLeft": 0.65,
+          "cheekSquintRight": 0.65
+        },
+        "quality": {
+          "qualityScore": 0.95,
+          "qualityFlags": []
+        },
+        "yaw": 0,
+        "inferenceMs": 20
+      },
+      {
+        "atMs": -300,
+        "blendshapes": {
+          "_neutral": 0.05,
+          "mouthSmileLeft": 0.85,
+          "mouthSmileRight": 0.85,
+          "cheekSquintLeft": 0.65,
+          "cheekSquintRight": 0.65
+        },
+        "quality": {
+          "qualityScore": 0.95,
+          "qualityFlags": []
+        },
+        "yaw": 0,
+        "inferenceMs": 20
+      },
+      {
+        "atMs": -200,
+        "blendshapes": {
+          "_neutral": 0.05,
+          "mouthSmileLeft": 0.85,
+          "mouthSmileRight": 0.85,
+          "cheekSquintLeft": 0.65,
+          "cheekSquintRight": 0.65
+        },
+        "quality": {
+          "qualityScore": 0.95,
+          "qualityFlags": []
+        },
+        "yaw": 0,
+        "inferenceMs": 20
+      },
+      {
+        "atMs": -100,
+        "blendshapes": {
+          "_neutral": 0.05,
+          "mouthSmileLeft": 0.85,
+          "mouthSmileRight": 0.85,
+          "cheekSquintLeft": 0.65,
+          "cheekSquintRight": 0.65
+        },
+        "quality": {
+          "qualityScore": 0.95,
+          "qualityFlags": []
+        },
+        "yaw": 0,
+        "inferenceMs": 20
+      }
+    ]
+  },
   "scenarios": [
     {
       "id": "neutral",
+      "order": 1,
+      "expectedLabel": "neutral",
       "category": "classification",
       "expectedEmotion": "neutral",
       "expectedOutcome": "emotion",
@@ -93,6 +180,8 @@
     },
     {
       "id": "happy",
+      "order": 2,
+      "expectedLabel": "happy",
       "category": "classification",
       "expectedEmotion": "happy",
       "expectedOutcome": "emotion",
@@ -205,6 +294,8 @@
     },
     {
       "id": "angry",
+      "order": 3,
+      "expectedLabel": "angry",
       "category": "classification",
       "expectedEmotion": "angry",
       "expectedOutcome": "emotion",
@@ -335,6 +426,8 @@
     },
     {
       "id": "sad",
+      "order": 4,
+      "expectedLabel": "sad",
       "category": "classification",
       "expectedEmotion": "sad",
       "expectedOutcome": "emotion",
@@ -459,6 +552,8 @@
     },
     {
       "id": "neutral-speaking",
+      "order": 5,
+      "expectedLabel": "neutral",
       "category": "classification",
       "expectedEmotion": "neutral",
       "expectedOutcome": "emotion",
@@ -645,6 +740,8 @@
     },
     {
       "id": "happy-speaking",
+      "order": 6,
+      "expectedLabel": "happy",
       "category": "classification",
       "expectedEmotion": "happy",
       "expectedOutcome": "emotion",
@@ -799,6 +896,8 @@
     },
     {
       "id": "angry-speaking",
+      "order": 7,
+      "expectedLabel": "angry",
       "category": "classification",
       "expectedEmotion": "angry",
       "expectedOutcome": "emotion",
@@ -977,6 +1076,8 @@
     },
     {
       "id": "sad-speaking",
+      "order": 8,
+      "expectedLabel": "sad",
       "category": "classification",
       "expectedEmotion": "sad",
       "expectedOutcome": "emotion",
@@ -1147,6 +1248,8 @@
     },
     {
       "id": "rapid-speaking",
+      "order": 9,
+      "expectedLabel": "neutral",
       "category": "classification",
       "expectedEmotion": "neutral",
       "expectedOutcome": "emotion",
@@ -1421,6 +1524,8 @@
     },
     {
       "id": "slow-speaking",
+      "order": 10,
+      "expectedLabel": "neutral",
       "category": "classification",
       "expectedEmotion": "neutral",
       "expectedOutcome": "emotion",
@@ -1695,6 +1800,8 @@
     },
     {
       "id": "loud-speaking",
+      "order": 11,
+      "expectedLabel": "neutral",
       "category": "classification",
       "expectedEmotion": "neutral",
       "expectedOutcome": "emotion",
@@ -1881,6 +1988,8 @@
     },
     {
       "id": "quiet-speaking",
+      "order": 12,
+      "expectedLabel": "neutral",
       "category": "classification",
       "expectedEmotion": "neutral",
       "expectedOutcome": "emotion",
@@ -2067,6 +2176,8 @@
     },
     {
       "id": "mouth-shape-no-voice",
+      "order": 13,
+      "expectedLabel": "neutral",
       "category": "classification",
       "expectedEmotion": "neutral",
       "expectedOutcome": "emotion",
@@ -2253,6 +2364,8 @@
     },
     {
       "id": "smile-speaking",
+      "order": 14,
+      "expectedLabel": "happy",
       "category": "classification",
       "expectedEmotion": "happy",
       "expectedOutcome": "emotion",
@@ -2415,6 +2528,8 @@
     },
     {
       "id": "frown-speaking",
+      "order": 15,
+      "expectedLabel": "sad",
       "category": "classification",
       "expectedEmotion": "sad",
       "expectedOutcome": "emotion",
@@ -2585,6 +2700,8 @@
     },
     {
       "id": "subtle-smile",
+      "order": 16,
+      "expectedLabel": "happy",
       "category": "classification",
       "expectedEmotion": "happy",
       "expectedOutcome": "emotion",
@@ -2691,11 +2808,18 @@
     },
     {
       "id": "neutral-happy-transition",
+      "order": 17,
+      "expectedLabel": "happy",
       "category": "classification-transition",
       "expectedEmotion": "happy",
       "expectedOutcome": "emotion",
       "evaluationStatus": "EVALUATED",
       "fps": 10,
+      "transition": {
+        "from": "neutral",
+        "to": "happy",
+        "atMs": 800
+      },
       "frames": [
         {
           "atMs": 0,
@@ -2950,6 +3074,8 @@
     },
     {
       "id": "slight-frown",
+      "order": 18,
+      "expectedLabel": "sad",
       "category": "classification",
       "expectedEmotion": "sad",
       "expectedOutcome": "emotion",
@@ -3074,11 +3200,18 @@
     },
     {
       "id": "angry-neutral-transition",
+      "order": 19,
+      "expectedLabel": "neutral",
       "category": "classification-transition",
       "expectedEmotion": "neutral",
       "expectedOutcome": "emotion",
       "evaluationStatus": "EVALUATED",
       "fps": 10,
+      "transition": {
+        "from": "angry",
+        "to": "neutral",
+        "atMs": 800
+      },
       "frames": [
         {
           "atMs": 0,
@@ -3352,11 +3485,18 @@
     },
     {
       "id": "sad-neutral-transition",
+      "order": 20,
+      "expectedLabel": "neutral",
       "category": "classification-transition",
       "expectedEmotion": "neutral",
       "expectedOutcome": "emotion",
       "evaluationStatus": "EVALUATED",
       "fps": 10,
+      "transition": {
+        "from": "sad",
+        "to": "neutral",
+        "atMs": 800
+      },
       "frames": [
         {
           "atMs": 0,
@@ -3622,6 +3762,8 @@
     },
     {
       "id": "side-left",
+      "order": 21,
+      "expectedLabel": "quality-blocked",
       "category": "quality",
       "expectedEmotion": null,
       "expectedOutcome": "quality-blocked",
@@ -3674,6 +3816,8 @@
     },
     {
       "id": "side-right",
+      "order": 22,
+      "expectedLabel": "quality-blocked",
       "category": "quality",
       "expectedEmotion": null,
       "expectedOutcome": "quality-blocked",
@@ -3726,6 +3870,8 @@
     },
     {
       "id": "low-light",
+      "order": 23,
+      "expectedLabel": "quality-blocked",
       "category": "quality",
       "expectedEmotion": null,
       "expectedOutcome": "quality-blocked",
@@ -3778,6 +3924,8 @@
     },
     {
       "id": "backlight",
+      "order": 24,
+      "expectedLabel": "quality-blocked",
       "category": "quality",
       "expectedEmotion": null,
       "expectedOutcome": "quality-blocked",
@@ -3830,6 +3978,8 @@
     },
     {
       "id": "blur-camera-movement",
+      "order": 25,
+      "expectedLabel": "quality-blocked",
       "category": "quality",
       "expectedEmotion": null,
       "expectedOutcome": "quality-blocked",
@@ -3882,6 +4032,8 @@
     },
     {
       "id": "mouth-occlusion",
+      "order": 26,
+      "expectedLabel": "quality-blocked",
       "category": "quality",
       "expectedEmotion": null,
       "expectedOutcome": "quality-blocked",
@@ -3937,6 +4089,8 @@
     },
     {
       "id": "eye-occlusion",
+      "order": 27,
+      "expectedLabel": "quality-blocked",
       "category": "quality",
       "expectedEmotion": null,
       "expectedOutcome": "quality-blocked",
@@ -3992,6 +4146,8 @@
     },
     {
       "id": "face-lost",
+      "order": 28,
+      "expectedLabel": "face-lost",
       "category": "transition",
       "expectedEmotion": null,
       "expectedOutcome": "face-lost",
@@ -4026,6 +4182,8 @@
     },
     {
       "id": "face-reacquire",
+      "order": 29,
+      "expectedLabel": "reacquired",
       "category": "transition",
       "expectedEmotion": null,
       "expectedOutcome": "reacquired",

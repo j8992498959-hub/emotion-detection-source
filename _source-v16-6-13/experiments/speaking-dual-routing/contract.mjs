@@ -32,6 +32,10 @@ export const EXPERIMENT_SCENARIO_IDS = Object.freeze([
 
 export const EXPERIMENT_EMOTION_CLASSES = Object.freeze(["neutral", "happy", "angry", "sad"]);
 
+export function computeFixtureHash(fixture) {
+  return createHash("sha256").update(JSON.stringify(fixture)).digest("hex");
+}
+
 const PROXY_IDS = new Set(["loud-speaking", "quiet-speaking"]);
 const CATEGORIES = new Set(["classification", "classification-transition", "quality", "transition"]);
 const OUTCOMES = new Set(["emotion", "quality-blocked", "face-lost", "reacquired"]);
@@ -118,13 +122,29 @@ export function validateExperimentFixture(fixture) {
   if (JSON.stringify(fixture.classes) !== JSON.stringify(EXPERIMENT_EMOTION_CLASSES)) {
     throw new Error("Experiment classes mismatch");
   }
+  if (!EXPERIMENT_EMOTION_CLASSES.includes(fixture.qualitySetup?.expectedStableEmotion)
+    || !Array.isArray(fixture.qualitySetup?.frames)
+    || fixture.qualitySetup.frames.length === 0) {
+    throw new Error("Invalid quality setup contract");
+  }
+  let previousSetupAt = -Infinity;
+  for (const frame of fixture.qualitySetup.frames) {
+    if (!Number.isFinite(frame?.atMs) || frame.atMs <= previousSetupAt) {
+      throw new Error("Invalid quality setup timestamps");
+    }
+    previousSetupAt = frame.atMs;
+    validateScoredFrame({ id: "quality setup" }, frame);
+  }
   validatePayload(fixture);
   const ids = Array.isArray(fixture.scenarios) ? fixture.scenarios.map((scenario) => scenario?.id) : [];
   if (JSON.stringify(ids) !== JSON.stringify(EXPERIMENT_SCENARIO_IDS)) {
     throw new Error("Scenario order mismatch");
   }
 
-  for (const scenario of fixture.scenarios) {
+  for (const [index, scenario] of fixture.scenarios.entries()) {
+    if (scenario.order !== index + 1) {
+      throw new Error(`Invalid scenario order for ${scenario.id}`);
+    }
     if (!CATEGORIES.has(scenario.category)) throw new Error(`Invalid category for ${scenario.id}`);
     if (!OUTCOMES.has(scenario.expectedOutcome)) throw new Error(`Invalid expected outcome for ${scenario.id}`);
     if (!STATUSES.has(scenario.evaluationStatus)) throw new Error(`Invalid evaluation status for ${scenario.id}`);
@@ -142,6 +162,19 @@ export function validateExperimentFixture(fixture) {
         || scenario.expectedOutcome !== "emotion") {
         throw new Error(`Invalid classification contract for ${scenario.id}`);
       }
+      if (scenario.expectedLabel !== scenario.expectedEmotion) {
+        throw new Error(`Invalid expectedLabel for ${scenario.id}`);
+      }
+      if (scenario.category === "classification-transition") {
+        const transition = scenario.transition;
+        if (!EXPERIMENT_EMOTION_CLASSES.includes(transition?.from)
+          || transition?.to !== scenario.expectedEmotion
+          || !Number.isFinite(transition?.atMs)
+          || transition.atMs < scenario.frames[0].atMs
+          || transition.atMs > scenario.frames.at(-1).atMs) {
+          throw new Error(`Invalid transition metadata for ${scenario.id}`);
+        }
+      }
       scenario.frames.forEach((frame) => validateScoredFrame(scenario, frame));
       continue;
     }
@@ -149,9 +182,15 @@ export function validateExperimentFixture(fixture) {
     if (scenario.expectedEmotion !== null) {
       throw new Error(`Non-classification expectedEmotion must be null for ${scenario.id}`);
     }
+    if (scenario.expectedLabel !== scenario.expectedOutcome) {
+      throw new Error(`Invalid expectedLabel for ${scenario.id}`);
+    }
     if (scenario.category === "quality") {
       if (scenario.expectedOutcome !== "quality-blocked") {
         throw new Error(`Invalid quality outcome for ${scenario.id}`);
+      }
+      if (scenario.frames[0].atMs <= previousSetupAt) {
+        throw new Error(`Quality scenario ${scenario.id} must follow quality setup`);
       }
       scenario.frames.forEach((frame) => validateScoredFrame(scenario, frame));
       continue;
@@ -164,3 +203,4 @@ export function validateExperimentFixture(fixture) {
   }
   return true;
 }
+import { createHash } from "node:crypto";

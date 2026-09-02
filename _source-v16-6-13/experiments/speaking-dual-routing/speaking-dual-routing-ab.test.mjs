@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
+  computeFixtureHash,
   EXPERIMENT_SCENARIO_IDS,
   validateExperimentFixture,
 } from "./contract.mjs";
@@ -90,10 +91,28 @@ function makeValidFixture() {
     schemaVersion: 1,
     benchmarkId: "emotion-speaking-dual-routing-ab-v1",
     classes: ["neutral", "happy", "angry", "sad"],
-    scenarios: EXPECTED_IDS.map((id) => {
+    qualitySetup: {
+      expectedStableEmotion: "happy",
+      frames: [0, 100, 200, 300, 400].map((atMs) => ({
+        atMs: atMs - 500,
+        blendshapes: {
+          _neutral: 0.05,
+          mouthSmileLeft: 0.85,
+          mouthSmileRight: 0.85,
+          cheekSquintLeft: 0.65,
+          cheekSquintRight: 0.65,
+        },
+        quality: { qualityScore: 0.95, qualityFlags: [] },
+        yaw: 0,
+        inferenceMs: 20,
+      })),
+    },
+    scenarios: EXPECTED_IDS.map((id, index) => {
       if (TRANSITION_IDS.has(id)) {
         return {
           id,
+          order: index + 1,
+          expectedLabel: id === "face-lost" ? "face-lost" : "reacquired",
           category: "transition",
           expectedEmotion: null,
           expectedOutcome: id === "face-lost" ? "face-lost" : "reacquired",
@@ -105,6 +124,8 @@ function makeValidFixture() {
       if (QUALITY_IDS.has(id)) {
         return {
           id,
+          order: index + 1,
+          expectedLabel: "quality-blocked",
           category: "quality",
           expectedEmotion: null,
           expectedOutcome: "quality-blocked",
@@ -119,10 +140,16 @@ function makeValidFixture() {
           }],
         };
       }
+      const expectedEmotion = expectedEmotionFor(id);
+      const transitionFrom = id === "neutral-happy-transition"
+        ? "neutral"
+        : id === "angry-neutral-transition" ? "angry" : "sad";
       return {
         id,
+        order: index + 1,
+        expectedLabel: expectedEmotion,
         category: CLASSIFICATION_TRANSITION_IDS.has(id) ? "classification-transition" : "classification",
-        expectedEmotion: expectedEmotionFor(id),
+        expectedEmotion,
         expectedOutcome: "emotion",
         evaluationStatus: PROXY_IDS.has(id) ? "FACE_MOTION_PROXY_ONLY" : "EVALUATED",
         fps: 10,
@@ -133,6 +160,9 @@ function makeValidFixture() {
           yaw: 0,
           inferenceMs: 20,
         }],
+        ...(CLASSIFICATION_TRANSITION_IDS.has(id) ? {
+          transition: { from: transitionFrom, to: expectedEmotion, atMs: 0 },
+        } : {}),
       };
     }),
   };
@@ -158,6 +188,40 @@ test("accepts a complete fixture without mutating it", () => {
   const snapshot = JSON.stringify(fixture);
   assert.equal(validateExperimentFixture(fixture), true);
   assert.equal(JSON.stringify(fixture), snapshot);
+});
+
+test("computes a stable source fixture hash that changes with frame payload", () => {
+  const fixture = makeValidFixture();
+  const hash = computeFixtureHash(fixture);
+  assert.match(hash, /^[a-f0-9]{64}$/);
+  assert.equal(computeFixtureHash(structuredClone(fixture)), hash);
+  const mutated = structuredClone(fixture);
+  mutated.scenarios[0].frames[0].inferenceMs += 1;
+  assert.notEqual(computeFixtureHash(mutated), hash);
+});
+
+test("requires explicit scenario order and expectedLabel", () => {
+  const missingOrder = makeValidFixture();
+  delete missingOrder.scenarios[0].order;
+  assert.throws(() => validateExperimentFixture(missingOrder), /order/);
+  const wrongLabel = makeValidFixture();
+  wrongLabel.scenarios[1].expectedLabel = "neutral";
+  assert.throws(() => validateExperimentFixture(wrongLabel), /expectedLabel/);
+});
+
+test("requires a valid fixture-owned quality setup sequence", () => {
+  const missing = makeValidFixture();
+  delete missing.qualitySetup;
+  assert.throws(() => validateExperimentFixture(missing), /quality setup/);
+  const invalid = makeValidFixture();
+  invalid.qualitySetup.frames[1].atMs = invalid.qualitySetup.frames[0].atMs;
+  assert.throws(() => validateExperimentFixture(invalid), /quality setup timestamps/);
+});
+
+test("requires explicit per-frame ground truth metadata for classification transitions", () => {
+  const fixture = makeValidFixture();
+  delete fixture.scenarios.find(({ id }) => id === "neutral-happy-transition").transition;
+  assert.throws(() => validateExperimentFixture(fixture), /transition metadata/);
 });
 
 test("rejects duplicate or reordered scenario ids", () => {
@@ -214,6 +278,7 @@ function makeMetricFixture() {
     scenario.category = "quality";
     scenario.expectedEmotion = null;
     scenario.expectedOutcome = "quality-blocked";
+    scenario.expectedLabel = "quality-blocked";
   }
   return fixture;
 }
@@ -284,6 +349,13 @@ test("computes compatible A/B deltas and rejects changed contracts", () => {
   );
   assert.throws(
     () => compareExperimentRuns(control, { ...experiment, evaluationStatuses: experiment.evaluationStatuses.map(() => "EVALUATED") }),
+    /Incompatible experiment runs/,
+  );
+  const changedFixture = structuredClone(fixture);
+  changedFixture.scenarios[0].frames[0].inferenceMs += 1;
+  const changedFixtureMetrics = computeExperimentMetrics(changedFixture, makeMetricResults(changedFixture));
+  assert.throws(
+    () => compareExperimentRuns(control, changedFixtureMetrics),
     /Incompatible experiment runs/,
   );
 });
@@ -685,6 +757,10 @@ test("runs current and dual routing with identical emotion and speaking paramete
   const control = runDualRoutingExperiment({ fixture, hooks, dualRouting: false });
   const candidate = runDualRoutingExperiment({ fixture, hooks, dualRouting: true });
   assert.equal(JSON.stringify(fixture), snapshot);
+  assert.equal(control.fixtureHash, computeFixtureHash(fixture));
+  assert.equal(candidate.fixtureHash, control.fixtureHash);
+  assert.equal(control.metrics.fixtureHash, control.fixtureHash);
+  assert.equal(candidate.metrics.fixtureHash, control.fixtureHash);
   assert.deepEqual(control.configuration, {
     task: "dual-routing",
     dualRouting: false,
@@ -706,11 +782,100 @@ test("runs current and dual routing with identical emotion and speaking paramete
     assert.deepEqual(candidate.scenarioResults[index].inferenceSamplesMs, control.scenarioResults[index].inferenceSamplesMs);
   }
   for (let index = 20; index < 27; index += 1) {
-    assert.equal(control.scenarioResults[index].displayedEmotion, "happy");
-    assert.equal(candidate.scenarioResults[index].displayedEmotion, null);
-    assert.equal(candidate.scenarioResults[index].uncertaintyReason, "LOW_INPUT_QUALITY");
-    assert.equal(candidate.scenarioResults[index].temporalEntryCount, 0);
+    const scenario = fixture.scenarios[index];
+    const controlResult = control.scenarioResults[index];
+    const candidateResult = candidate.scenarioResults[index];
+    assert.equal(controlResult.setupStableEmotion, fixture.qualitySetup.expectedStableEmotion);
+    assert.equal(candidateResult.setupStableEmotion, controlResult.setupStableEmotion);
+    assert.equal(controlResult.displayedEmotion, controlResult.setupStableEmotion);
+    assert.equal(candidateResult.displayedEmotion, null);
+    assert.equal(candidateResult.uncertaintyReason, "LOW_INPUT_QUALITY");
+    assert.equal(candidateResult.evaluatedTemporalWriteCount, 0);
+    assert.equal(candidateResult.frameRows.length, scenario.frames.length);
+    assert.equal(candidateResult.frameRows.every(({ appliedUncertaintyReason }) => (
+      appliedUncertaintyReason === "LOW_INPUT_QUALITY"
+    )), true);
+    assert.equal(controlResult.frameRows.every(({ appliedUncertaintyReason }) => (
+      appliedUncertaintyReason === "NONE"
+    )), true);
   }
+});
+
+test("derives the retained quality-state emotion from fixture setup frames", () => {
+  const fixture = JSON.parse(fs.readFileSync(
+    new URL("../../fixtures/speaking-dual-routing-ab-v1.json", import.meta.url),
+    "utf8",
+  ));
+  fixture.qualitySetup.expectedStableEmotion = "neutral";
+  for (const frame of fixture.qualitySetup.frames) frame.blendshapes = { _neutral: 0.9 };
+  const hooks = loadProductionHooks(new URL("../../app.js", import.meta.url));
+  const control = runDualRoutingExperiment({ fixture, hooks, dualRouting: false });
+  const qualityResults = control.scenarioResults.slice(20, 27);
+  assert.equal(qualityResults.every(({ setupStableEmotion }) => setupStableEmotion === "neutral"), true);
+  assert.equal(qualityResults.every(({ displayedEmotion }) => displayedEmotion === "neutral"), true);
+});
+
+test("routes quality inputs from fixture values instead of forcing frame validity", () => {
+  const fixture = JSON.parse(fs.readFileSync(
+    new URL("../../fixtures/speaking-dual-routing-ab-v1.json", import.meta.url),
+    "utf8",
+  ));
+  const sideLeft = fixture.scenarios.find(({ id }) => id === "side-left");
+  for (const frame of sideLeft.frames) {
+    frame.quality = { qualityScore: 0.95, qualityFlags: [] };
+    frame.yaw = 0;
+  }
+  const hooks = loadProductionHooks(new URL("../../app.js", import.meta.url));
+  const candidate = runDualRoutingExperiment({ fixture, hooks, dualRouting: true });
+  const result = candidate.scenarioResults.find(({ id }) => id === "side-left");
+  assert.equal(result.frameRows.every(({ inputQualityAccepted }) => inputQualityAccepted), true);
+  assert.equal(result.frameRows.every(({ appliedUncertaintyReason }) => (
+    appliedUncertaintyReason !== "LOW_INPUT_QUALITY"
+  )), true);
+});
+
+test("routes dual LOW_INPUT_QUALITY before any classification temporal write", () => {
+  const fixture = JSON.parse(fs.readFileSync(
+    new URL("../../fixtures/speaking-dual-routing-ab-v1.json", import.meta.url),
+    "utf8",
+  ));
+  fixture.scenarios[0].frames[0].yaw = 0.35;
+  const hooks = loadProductionHooks(new URL("../../app.js", import.meta.url));
+  const control = runDualRoutingExperiment({ fixture, hooks, dualRouting: false });
+  const candidate = runDualRoutingExperiment({ fixture, hooks, dualRouting: true });
+  assert.equal(control.scenarioResults[0].frameRows[0].temporalUpdated, true);
+  assert.equal(candidate.scenarioResults[0].frameRows[0].appliedUncertaintyReason, "LOW_INPUT_QUALITY");
+  assert.equal(candidate.scenarioResults[0].frameRows[0].temporalUpdated, false);
+  assert.equal(candidate.scenarioResults[0].evaluatedTemporalWriteCount, 5);
+});
+
+test("keeps ambiguous current output null until temporal verification resolves", () => {
+  const fixture = JSON.parse(fs.readFileSync(
+    new URL("../../fixtures/speaking-dual-routing-ab-v1.json", import.meta.url),
+    "utf8",
+  ));
+  const hooks = loadProductionHooks(new URL("../../app.js", import.meta.url));
+  const candidate = runDualRoutingExperiment({ fixture, hooks, dualRouting: true });
+  const ambiguousRows = candidate.scenarioResults.flatMap(({ frameRows = [] }) => frameRows)
+    .filter(({ appliedUncertaintyReason }) => appliedUncertaintyReason === "AMBIGUOUS_EMOTION");
+  assert.equal(ambiguousRows.length > 0, true);
+  assert.equal(ambiguousRows.every((row) => (
+    row.verificationResolved
+      ? row.displayedEmotion === row.temporalVerifiedEmotion
+      : row.displayedEmotion === null && row.temporalVerifiedEmotion === null
+  )), true);
+});
+
+test("uses fixture transition metadata for per-frame expected emotion", () => {
+  const fixture = JSON.parse(fs.readFileSync(
+    new URL("../../fixtures/speaking-dual-routing-ab-v1.json", import.meta.url),
+    "utf8",
+  ));
+  const hooks = loadProductionHooks(new URL("../../app.js", import.meta.url));
+  const run = runDualRoutingExperiment({ fixture, hooks, dualRouting: true });
+  const transition = run.scenarioResults.find(({ id }) => id === "neutral-happy-transition");
+  assert.equal(transition.frameRows.find(({ atMs }) => atMs === 700).expectedEmotion, "neutral");
+  assert.equal(transition.frameRows.find(({ atMs }) => atMs === 800).expectedEmotion, "happy");
 });
 
 test("produces deterministic specialized 8/28 A/B evidence", () => {
@@ -722,12 +887,15 @@ test("produces deterministic specialized 8/28 A/B evidence", () => {
   const first = runDualRoutingAbSuite({ fixture, hooks });
   const second = runDualRoutingAbSuite({ fixture, hooks });
   assert.deepEqual(second, first);
-  assert.equal(first.control.metrics.staleQualityEmotionCount, 7);
+  assert.equal(first.control.metrics.validFrameCount, 183);
+  assert.equal(first.candidate.metrics.validFrameCount, 183);
+  assert.equal(first.control.metrics.staleQualityEmotionCount, 21);
   assert.equal(first.candidate.metrics.staleQualityEmotionCount, 0);
   assert.equal(first.candidate.metrics.lowQualityRejectionPrecision, 1);
   assert.equal(first.candidate.metrics.validFrameFalseRejectRate, 0);
-  assert.equal(first.candidate.metrics.lowInputQualityCount >= 8, true);
-  assert.equal(first.candidate.metrics.ambiguousEmotionCount > 0, true);
+  assert.equal(first.candidate.metrics.lowInputQualityCount, 21);
+  assert.equal(first.candidate.metrics.ambiguousEmotionCount, 12);
+  assert.equal(first.candidate.metrics.ambiguousVerifiedAccuracy, 0);
 });
 
 console.log(`✅ ${passed} Speaking/Dual Routing experiment tests passed.`);
