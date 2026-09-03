@@ -896,6 +896,31 @@ test("produces deterministic specialized 8/28 A/B evidence", () => {
   assert.equal(first.candidate.metrics.lowInputQualityCount, 21);
   assert.equal(first.candidate.metrics.ambiguousEmotionCount, 12);
   assert.equal(first.candidate.metrics.ambiguousVerifiedAccuracy, 0);
+  assert.equal(first.ambiguityComparison.frameCount, 12);
+  assert.equal(
+    first.ambiguityComparison.candidateVerifiedAccuracy,
+    first.candidate.metrics.ambiguousVerifiedAccuracy,
+  );
+  assert.equal(Number.isFinite(first.ambiguityComparison.controlDisplayedAccuracy), true);
+  assert.equal(
+    first.recommendation.guardrails.ambiguousVerifiedAccuracyPass,
+    first.ambiguityComparison.candidateVerifiedAccuracy
+      >= first.ambiguityComparison.controlDisplayedAccuracy,
+  );
+});
+
+test("rejects incomplete frame-level metric rows instead of shrinking denominators", () => {
+  const fixture = JSON.parse(fs.readFileSync(
+    new URL("../../fixtures/speaking-dual-routing-ab-v1.json", import.meta.url),
+    "utf8",
+  ));
+  const hooks = loadProductionHooks(new URL("../../app.js", import.meta.url));
+  const run = runDualRoutingExperiment({ fixture, hooks, dualRouting: true });
+  delete run.scenarioResults[0].frameRows[0].denominatorEligible;
+  assert.throws(
+    () => computeExperimentMetrics(fixture, run.scenarioResults),
+    /Invalid frame metric row for neutral/,
+  );
 });
 
 console.log(`✅ ${passed} Speaking/Dual Routing experiment tests passed.`);

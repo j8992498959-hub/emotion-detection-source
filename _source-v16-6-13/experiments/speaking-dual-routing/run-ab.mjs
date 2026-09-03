@@ -407,9 +407,12 @@ function runDualClassificationScenario(hooks, scenario, dualRouting) {
       sawLowQuality = true;
       pruneBlockedContext(hooks, context, frame.atMs);
       result.frameRows.push({
+        scenarioId: scenario.id,
         atMs: frame.atMs,
         expectedEmotion: expectedEmotionAt(scenario, frame.atMs),
         expectedOutcome: scenario.expectedOutcome,
+        denominatorEligible: true,
+        correctLowQuality: false,
         inputQualityAccepted: quality.accepted,
         appliedUncertaintyReason: appliedReason,
         displayedEmotion: null,
@@ -422,9 +425,12 @@ function runDualClassificationScenario(hooks, scenario, dualRouting) {
     if (!quality.accepted) {
       pruneBlockedContext(hooks, context, frame.atMs);
       result.frameRows.push({
+        scenarioId: scenario.id,
         atMs: frame.atMs,
         expectedEmotion: expectedEmotionAt(scenario, frame.atMs),
         expectedOutcome: scenario.expectedOutcome,
+        denominatorEligible: true,
+        correctLowQuality: false,
         inputQualityAccepted: false,
         appliedUncertaintyReason: appliedReason,
         displayedEmotion: null,
@@ -443,9 +449,12 @@ function runDualClassificationScenario(hooks, scenario, dualRouting) {
     const displayedEmotion = ambiguous && !verificationResolved ? null : advanced.stableKey;
     const temporalVerifiedEmotion = verificationResolved ? advanced.stableKey : null;
     result.frameRows.push({
+      scenarioId: scenario.id,
       atMs: frame.atMs,
       expectedEmotion: expectedEmotionAt(scenario, frame.atMs),
       expectedOutcome: scenario.expectedOutcome,
+      denominatorEligible: true,
+      correctLowQuality: false,
       inputQualityAccepted: true,
       appliedUncertaintyReason: appliedReason,
       displayedEmotion,
@@ -521,9 +530,12 @@ function runDualQualityScenario(hooks, scenario, qualitySetup, dualRouting) {
       if (temporalUpdated) result.evaluatedTemporalWriteCount += 1;
     }
     result.frameRows.push({
+      scenarioId: scenario.id,
       atMs: frame.atMs,
       expectedEmotion: null,
       expectedOutcome: scenario.expectedOutcome,
+      denominatorEligible: false,
+      correctLowQuality: true,
       inputQualityAccepted: quality.accepted,
       appliedUncertaintyReason: appliedReason,
       displayedEmotion: EMOTION_KEYS.has(displayedEmotion) ? displayedEmotion : null,
@@ -581,33 +593,60 @@ export function runDualRoutingExperiment({ fixture, hooks, dualRouting }) {
   };
 }
 
-function cohortAccuracy(fixture, run, scenarioIds) {
-  const selected = fixture.scenarios
-    .map((scenario, index) => ({ scenario, result: run.scenarioResults[index] }))
-    .filter(({ scenario }) => scenarioIds.includes(scenario.id));
-  if (!selected.length) return null;
-  return selected.filter(({ scenario, result }) => (
-    result.predictedEmotion === scenario.expectedEmotion
-  )).length / selected.length;
+function frameKey(scenarioId, atMs) {
+  return `${scenarioId}\u0000${atMs}`;
+}
+
+function compareAmbiguousFrames(control, candidate) {
+  const ambiguousRows = candidate.scenarioResults.flatMap(({ id, frameRows = [] }) => (
+    frameRows
+      .filter(({ appliedUncertaintyReason }) => appliedUncertaintyReason === "AMBIGUOUS_EMOTION")
+      .map((row) => ({ ...row, scenarioId: id }))
+  ));
+  if (!ambiguousRows.length) {
+    return {
+      frameCount: 0,
+      controlDisplayedAccuracy: null,
+      candidateVerifiedAccuracy: null,
+    };
+  }
+  const ambiguousKeys = new Set(ambiguousRows.map(({ scenarioId, atMs }) => frameKey(scenarioId, atMs)));
+  const controlRows = control.scenarioResults.flatMap(({ id, frameRows = [] }) => (
+    frameRows.filter(({ atMs }) => ambiguousKeys.has(frameKey(id, atMs)))
+  ));
+  if (controlRows.length !== ambiguousRows.length) {
+    throw new Error("Control and candidate ambiguous frame cohorts differ");
+  }
+  const accuracy = (rows, predictionKey) => (
+    rows.filter((row) => row[predictionKey] === row.expectedEmotion).length / rows.length
+  );
+  return {
+    frameCount: ambiguousRows.length,
+    controlDisplayedAccuracy: accuracy(controlRows, "displayedEmotion"),
+    candidateVerifiedAccuracy: accuracy(ambiguousRows, "temporalVerifiedEmotion"),
+  };
 }
 
 export function runDualRoutingAbSuite({ fixture, hooks }) {
   const control = runDualRoutingExperiment({ fixture, hooks, dualRouting: false });
   const candidate = runDualRoutingExperiment({ fixture, hooks, dualRouting: true });
-  const ambiguousScenarioIds = candidate.scenarioResults
-    .filter(({ uncertaintyReason }) => uncertaintyReason === "AMBIGUOUS_EMOTION")
-    .map(({ id }) => id);
+  const ambiguityComparison = compareAmbiguousFrames(control, candidate);
   const controlRecommendationMetrics = {
     ...control.metrics,
-    ambiguousVerifiedAccuracy: cohortAccuracy(fixture, control, ambiguousScenarioIds),
+    ambiguousVerifiedAccuracy: ambiguityComparison.controlDisplayedAccuracy,
+  };
+  const candidateRecommendationMetrics = {
+    ...candidate.metrics,
+    ambiguousVerifiedAccuracy: ambiguityComparison.candidateVerifiedAccuracy,
   };
   return {
     source: "synthetic timestamped MediaPipe blendshape/quality fixture",
     taskDate: "2026-08-28",
     control,
     candidate,
+    ambiguityComparison,
     comparison: compareExperimentRuns(control.metrics, candidate.metrics),
-    recommendation: evaluateTask2Recommendation(controlRecommendationMetrics, candidate.metrics),
+    recommendation: evaluateTask2Recommendation(controlRecommendationMetrics, candidateRecommendationMetrics),
   };
 }
 

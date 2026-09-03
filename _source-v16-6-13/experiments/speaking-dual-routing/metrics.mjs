@@ -82,6 +82,7 @@ function validateResultContract(fixture, results) {
   if (JSON.stringify(ids) !== JSON.stringify(EXPERIMENT_SCENARIO_IDS)) {
     throw new Error("Experiment result order mismatch");
   }
+  const frameMode = results.some((result) => Array.isArray(result?.frameRows));
   for (let index = 0; index < fixture.scenarios.length; index += 1) {
     const scenario = fixture.scenarios[index];
     const result = results[index];
@@ -116,6 +117,34 @@ function validateResultContract(fixture, results) {
       || !Number.isFinite(result.fps) || result.fps <= 0) {
       throw new Error(`Incomplete experiment result for ${scenario.id}`);
     }
+    const expectsFrameRows = CLASSIFICATION_CATEGORIES.has(scenario.category)
+      || scenario.category === "quality";
+    if (frameMode && expectsFrameRows) {
+      if (!Array.isArray(result.frameRows) || result.frameRows.length !== scenario.frames.length) {
+        throw new Error(`Invalid frame metric row count for ${scenario.id}`);
+      }
+      for (let frameIndex = 0; frameIndex < result.frameRows.length; frameIndex += 1) {
+        const row = result.frameRows[frameIndex];
+        const expectedEligible = CLASSIFICATION_CATEGORIES.has(scenario.category);
+        const validEmotion = (value) => value === null || EXPERIMENT_EMOTION_CLASSES.includes(value);
+        if (!row || typeof row !== "object"
+          || row.scenarioId !== scenario.id
+          || row.atMs !== scenario.frames[frameIndex].atMs
+          || row.expectedOutcome !== scenario.expectedOutcome
+          || row.denominatorEligible !== expectedEligible
+          || row.correctLowQuality !== !expectedEligible
+          || typeof row.inputQualityAccepted !== "boolean"
+          || !UNCERTAINTY_REASONS.has(row.appliedUncertaintyReason)
+          || !validEmotion(row.displayedEmotion)
+          || !validEmotion(row.temporalVerifiedEmotion)
+          || typeof row.verificationResolved !== "boolean"
+          || typeof row.temporalUpdated !== "boolean"
+          || (expectedEligible && !EXPERIMENT_EMOTION_CLASSES.includes(row.expectedEmotion))
+          || (!expectedEligible && row.expectedEmotion !== null)) {
+          throw new Error(`Invalid frame metric row for ${scenario.id}`);
+        }
+      }
+    }
   }
 }
 
@@ -130,13 +159,35 @@ export function computeExperimentMetrics(fixture, results) {
   validateResultContract(fixture, results);
   const paired = fixture.scenarios.map((scenario, index) => ({ scenario, result: results[index] }));
   const classification = paired.filter(({ scenario }) => CLASSIFICATION_CATEGORIES.has(scenario.category));
+  const frameRows = paired.flatMap(({ scenario, result }) => (
+    Array.isArray(result.frameRows)
+      ? result.frameRows.map((row) => ({ scenario, result, row }))
+      : []
+  ));
+  const frameMode = frameRows.length > 0;
+  const classificationRecords = frameMode
+    ? frameRows
+      .filter(({ row }) => row.denominatorEligible === true)
+      .map(({ scenario, result, row }) => ({
+        scenario: {
+          ...scenario,
+          id: row.scenarioId || scenario.id,
+          expectedEmotion: row.expectedEmotion,
+        },
+        result: {
+          ...result,
+          predictedEmotion: row.displayedEmotion || "uncertain",
+          temporalVerifiedEmotion: row.temporalVerifiedEmotion,
+        },
+      }))
+    : classification;
   const confusionMatrix = emptyConfusionMatrix();
   let classifiedCount = 0;
   let uncertainCount = 0;
   let classificationFalseEmotionCount = 0;
   let falseNegativeCount = 0;
 
-  for (const { scenario, result } of classification) {
+  for (const { scenario, result } of classificationRecords) {
     if (EXPERIMENT_EMOTION_CLASSES.includes(result.predictedEmotion)) {
       classifiedCount += 1;
       confusionMatrix[scenario.expectedEmotion][result.predictedEmotion] += 1;
@@ -156,7 +207,7 @@ export function computeExperimentMetrics(fixture, results) {
     const fp = EXPERIMENT_EMOTION_CLASSES
       .filter((expected) => expected !== emotion)
       .reduce((sum, expected) => sum + confusionMatrix[expected][emotion], 0);
-    const fn = classification.filter(({ scenario, result }) => (
+    const fn = classificationRecords.filter(({ scenario, result }) => (
       scenario.expectedEmotion === emotion && result.predictedEmotion !== emotion
     )).length;
     const precision = tp + fp > 0 ? round(tp / (tp + fp)) : null;
@@ -172,17 +223,30 @@ export function computeExperimentMetrics(fixture, results) {
     ))
     .map(({ result }) => result.firstStableAtMs - result.scenarioStartAtMs);
   const inferenceSamples = paired.flatMap(({ result }) => result.inferenceSamplesMs);
-  const ambiguous = paired.filter(({ result }) => result.uncertaintyReason === "AMBIGUOUS_EMOTION");
-  const ambiguousVerified = ambiguous.filter(({ result }) => (
-    EXPERIMENT_EMOTION_CLASSES.includes(result.temporalVerifiedEmotion)
+  const ambiguous = frameMode
+    ? frameRows.filter(({ row }) => row.appliedUncertaintyReason === "AMBIGUOUS_EMOTION")
+    : paired.filter(({ result }) => result.uncertaintyReason === "AMBIGUOUS_EMOTION");
+  const ambiguousVerified = ambiguous.filter(({ result, row }) => (
+    EXPERIMENT_EMOTION_CLASSES.includes(frameMode ? row.temporalVerifiedEmotion : result.temporalVerifiedEmotion)
   ));
-  const lowQuality = paired.filter(({ result }) => result.uncertaintyReason === "LOW_INPUT_QUALITY");
-  const lowQualityCorrect = lowQuality.filter(({ scenario }) => !CLASSIFICATION_CATEGORIES.has(scenario.category));
-  const lowQualityFalse = lowQuality.filter(({ scenario }) => CLASSIFICATION_CATEGORIES.has(scenario.category));
-  const staleQualityEmotionCount = paired.filter(({ scenario, result }) => (
-    scenario.category === "quality" && EXPERIMENT_EMOTION_CLASSES.includes(result.displayedEmotion)
-  )).length;
+  const lowQuality = frameMode
+    ? frameRows.filter(({ row }) => row.appliedUncertaintyReason === "LOW_INPUT_QUALITY")
+    : paired.filter(({ result }) => result.uncertaintyReason === "LOW_INPUT_QUALITY");
+  const lowQualityCorrect = lowQuality.filter(({ scenario, row }) => (
+    frameMode ? row.correctLowQuality === true : !CLASSIFICATION_CATEGORIES.has(scenario.category)
+  ));
+  const lowQualityFalse = lowQuality.filter(({ scenario, row }) => (
+    frameMode ? row.denominatorEligible === true : CLASSIFICATION_CATEGORIES.has(scenario.category)
+  ));
+  const staleQualityEmotionCount = frameMode
+    ? frameRows.filter(({ scenario, row }) => (
+      scenario.category === "quality" && EXPERIMENT_EMOTION_CLASSES.includes(row.displayedEmotion)
+    )).length
+    : paired.filter(({ scenario, result }) => (
+      scenario.category === "quality" && EXPERIMENT_EMOTION_CLASSES.includes(result.displayedEmotion)
+    )).length;
   const falseEmotionCount = classificationFalseEmotionCount + staleQualityEmotionCount;
+  const validFrameCount = frameMode ? classificationRecords.length : classification.length;
 
   return {
     benchmarkId: fixture.benchmarkId,
@@ -194,17 +258,20 @@ export function computeExperimentMetrics(fixture, results) {
     expectedOutcomes: fixture.scenarios.map(({ expectedOutcome }) => expectedOutcome),
     evaluationStatuses: fixture.scenarios.map(({ evaluationStatus }) => evaluationStatus),
     classificationEligibleCount: classification.length,
+    classificationEligibleFrameCount: frameMode ? classificationRecords.length : null,
     proxyScenarioCount: fixture.scenarios.filter(({ evaluationStatus }) => evaluationStatus === "FACE_MOTION_PROXY_ONLY").length,
-    validFrameCount: classification.length,
-    validFrameCoverage: classification.length ? round(classifiedCount / classification.length) : null,
-    uncertainRate: classification.length ? round(uncertainCount / classification.length) : null,
+    validFrameCount,
+    validFrameCoverage: validFrameCount ? round(classifiedCount / validFrameCount) : null,
+    uncertainRate: validFrameCount ? round(uncertainCount / validFrameCount) : null,
     confusionMatrix,
     perClass,
     macroF1: mean(EXPERIMENT_EMOTION_CLASSES.map((emotion) => perClass[emotion].f1)),
     classificationFalseEmotionCount,
     staleQualityEmotionCount,
     falseEmotionCount,
-    falseEmotionRate: paired.length ? round(falseEmotionCount / paired.length) : null,
+    falseEmotionRate: frameMode
+      ? (frameRows.length ? round(falseEmotionCount / frameRows.length) : null)
+      : (paired.length ? round(falseEmotionCount / paired.length) : null),
     falseNegativeCount,
     emotionSwitchCount: paired.reduce((sum, { result }) => sum + result.emotionSwitchCount, 0),
     decisionLatencyMeanMs: mean(decisionLatencies),
@@ -212,31 +279,32 @@ export function computeExperimentMetrics(fixture, results) {
     inferenceMeanMs: mean(inferenceSamples),
     inferenceP95Ms: percentile(inferenceSamples, 0.95),
     fpsMean: mean(paired.map(({ result }) => result.fps)),
-    neutralSpeakingFalsePositiveCount: classification.filter(({ scenario, result }) => (
+    neutralSpeakingFalsePositiveCount: classificationRecords.filter(({ scenario, result }) => (
       NEUTRAL_SPEAKING_IDS.has(scenario.id)
       && EXPERIMENT_EMOTION_CLASSES.includes(result.predictedEmotion)
       && result.predictedEmotion !== "neutral"
     )).length,
     speakingRecall: Object.fromEntries(Object.entries(SPEAKING_IDS).map(([emotion, ids]) => [
       emotion,
-      recallForIds(classification, ids, emotion),
+      recallForIds(classificationRecords, ids, emotion),
     ])),
     silentRecall: Object.fromEntries(Object.entries(SILENT_IDS).map(([emotion, ids]) => [
       emotion,
-      recallForIds(classification, ids, emotion),
+      recallForIds(classificationRecords, ids, emotion),
     ])),
     ambiguousEmotionCount: ambiguous.length,
     lowInputQualityCount: lowQuality.length,
     ambiguousVerifiedAccuracy: ambiguous.length
-      ? round(ambiguousVerified.filter(({ scenario, result }) => (
-        result.temporalVerifiedEmotion === scenario.expectedEmotion
+      ? round(ambiguousVerified.filter(({ scenario, result, row }) => (
+        (frameMode ? row.temporalVerifiedEmotion : result.temporalVerifiedEmotion)
+          === (frameMode ? row.expectedEmotion : scenario.expectedEmotion)
       )).length / ambiguous.length)
       : null,
     lowQualityRejectCount: lowQuality.length,
     lowQualityCorrectRejectCount: lowQualityCorrect.length,
     lowQualityRejectionPrecision: lowQuality.length ? round(lowQualityCorrect.length / lowQuality.length) : null,
     validLowQualityFalseRejectCount: lowQualityFalse.length,
-    validFrameFalseRejectRate: classification.length ? round(lowQualityFalse.length / classification.length) : null,
+    validFrameFalseRejectRate: validFrameCount ? round(lowQualityFalse.length / validFrameCount) : null,
   };
 }
 
