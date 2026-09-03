@@ -893,7 +893,7 @@ test("produces deterministic specialized 8/28 A/B evidence", () => {
   assert.equal(first.candidate.metrics.staleQualityEmotionCount, 0);
   assert.equal(first.candidate.metrics.lowQualityRejectionPrecision, 1);
   assert.equal(first.candidate.metrics.validFrameFalseRejectRate, 0);
-  assert.equal(first.candidate.metrics.lowInputQualityCount, 21);
+  assert.equal(first.candidate.metrics.lowInputQualityCount, 30);
   assert.equal(first.candidate.metrics.ambiguousEmotionCount, 12);
   assert.equal(first.candidate.metrics.ambiguousVerifiedAccuracy, 0);
   assert.equal(first.ambiguityComparison.frameCount, 12);
@@ -921,6 +921,65 @@ test("rejects incomplete frame-level metric rows instead of shrinking denominato
     () => computeExperimentMetrics(fixture, run.scenarioResults),
     /Invalid frame metric row for neutral/,
   );
+});
+
+test("routes and counts all 12 Face Lost/Re-acquire frames from fixture state", () => {
+  const fixture = JSON.parse(fs.readFileSync(
+    new URL("../../fixtures/speaking-dual-routing-ab-v1.json", import.meta.url),
+    "utf8",
+  ));
+  const hooks = loadProductionHooks(new URL("../../app.js", import.meta.url));
+  const run = runDualRoutingExperiment({ fixture, hooks, dualRouting: true });
+  const transitionRows = run.scenarioResults
+    .filter(({ id }) => id === "face-lost" || id === "face-reacquire")
+    .flatMap(({ frameRows }) => frameRows);
+  assert.equal(transitionRows.length, 12);
+  assert.equal(run.metrics.totalFrameCount, 216);
+  assert.equal(run.metrics.transitionFrameCount, 12);
+  assert.equal(transitionRows.some(({ appliedUncertaintyReason }) => (
+    appliedUncertaintyReason === "LOW_INPUT_QUALITY"
+  )), true);
+  assert.equal(transitionRows.every((row) => (
+    row.appliedUncertaintyReason === "LOW_INPUT_QUALITY"
+      ? !row.inputQualityAccepted && !row.temporalUpdated && row.displayedEmotion === null
+      : row.inputQualityAccepted
+  )), true);
+
+  const allPresent = structuredClone(fixture);
+  const faceLost = allPresent.scenarios.find(({ id }) => id === "face-lost");
+  for (const frame of faceLost.frames) {
+    frame.facePresent = true;
+    frame.landmarksStable = true;
+  }
+  const mutated = runDualRoutingExperiment({ fixture: allPresent, hooks, dualRouting: true });
+  const originalLowCount = run.scenarioResults.find(({ id }) => id === "face-lost").frameRows
+    .filter(({ appliedUncertaintyReason }) => appliedUncertaintyReason === "LOW_INPUT_QUALITY").length;
+  const mutatedLowCount = mutated.scenarioResults.find(({ id }) => id === "face-lost").frameRows
+    .filter(({ appliedUncertaintyReason }) => appliedUncertaintyReason === "LOW_INPUT_QUALITY").length;
+  assert.equal(mutatedLowCount < originalLowCount, true);
+});
+
+test("binds frame metric rows to fixture truth and rejects contradictory states", () => {
+  const fixture = JSON.parse(fs.readFileSync(
+    new URL("../../fixtures/speaking-dual-routing-ab-v1.json", import.meta.url),
+    "utf8",
+  ));
+  const hooks = loadProductionHooks(new URL("../../app.js", import.meta.url));
+  const run = runDualRoutingExperiment({ fixture, hooks, dualRouting: true });
+
+  const wrongTruth = structuredClone(run.scenarioResults);
+  wrongTruth[0].frameRows[0].expectedEmotion = "happy";
+  assert.throws(() => computeExperimentMetrics(fixture, wrongTruth), /Invalid frame metric row for neutral/);
+
+  const extraField = structuredClone(run.scenarioResults);
+  extraField[0].frameRows[0].unreviewedMetric = 1;
+  assert.throws(() => computeExperimentMetrics(fixture, extraField), /Invalid frame metric row for neutral/);
+
+  const contradictory = structuredClone(run.scenarioResults);
+  const lowRow = contradictory.find(({ id }) => id === "side-left").frameRows[0];
+  lowRow.displayedEmotion = "happy";
+  lowRow.temporalUpdated = true;
+  assert.throws(() => computeExperimentMetrics(fixture, contradictory), /Invalid frame metric row for side-left/);
 });
 
 console.log(`✅ ${passed} Speaking/Dual Routing experiment tests passed.`);

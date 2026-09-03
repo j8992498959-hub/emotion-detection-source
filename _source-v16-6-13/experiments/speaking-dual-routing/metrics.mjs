@@ -7,6 +7,11 @@ import {
 
 const UNCERTAINTY_REASONS = new Set(["NONE", "AMBIGUOUS_EMOTION", "LOW_INPUT_QUALITY"]);
 const CLASSIFICATION_CATEGORIES = new Set(["classification", "classification-transition"]);
+const FRAME_ROW_KEYS = new Set([
+  "scenarioId", "atMs", "expectedEmotion", "expectedOutcome", "denominatorEligible",
+  "correctLowQuality", "inputQualityAccepted", "appliedUncertaintyReason", "displayedEmotion",
+  "temporalVerifiedEmotion", "verificationResolved", "temporalUpdated",
+]);
 const FORBIDDEN_RESULT_KEY_PARTS = [
   "media", "image", "photo", "audio", "video", "pixel", "canvas", "blob", "base64",
   "snapshot", "microphone", "recording", "landmark", "coordinate",
@@ -54,6 +59,11 @@ function emptyConfusionMatrix() {
     expected,
     Object.fromEntries(EXPERIMENT_EMOTION_CLASSES.map((predicted) => [predicted, 0])),
   ]));
+}
+
+function expectedEmotionAt(scenario, atMs) {
+  if (scenario.category !== "classification-transition") return scenario.expectedEmotion;
+  return atMs < scenario.transition.atMs ? scenario.transition.from : scenario.transition.to;
 }
 
 function validateResultPayload(value, path = "results") {
@@ -118,7 +128,8 @@ function validateResultContract(fixture, results) {
       throw new Error(`Incomplete experiment result for ${scenario.id}`);
     }
     const expectsFrameRows = CLASSIFICATION_CATEGORIES.has(scenario.category)
-      || scenario.category === "quality";
+      || scenario.category === "quality"
+      || scenario.category === "transition";
     if (frameMode && expectsFrameRows) {
       if (!Array.isArray(result.frameRows) || result.frameRows.length !== scenario.frames.length) {
         throw new Error(`Invalid frame metric row count for ${scenario.id}`);
@@ -126,19 +137,38 @@ function validateResultContract(fixture, results) {
       for (let frameIndex = 0; frameIndex < result.frameRows.length; frameIndex += 1) {
         const row = result.frameRows[frameIndex];
         const expectedEligible = CLASSIFICATION_CATEGORIES.has(scenario.category);
+        const expectedCorrectLowQuality = scenario.category === "quality"
+          || (scenario.category === "transition" && row?.inputQualityAccepted === false);
         const validEmotion = (value) => value === null || EXPERIMENT_EMOTION_CLASSES.includes(value);
+        const rowKeys = row && typeof row === "object" ? Object.keys(row) : [];
+        const hasExactKeys = rowKeys.length === FRAME_ROW_KEYS.size
+          && rowKeys.every((key) => FRAME_ROW_KEYS.has(key));
+        const lowStateValid = row?.appliedUncertaintyReason !== "LOW_INPUT_QUALITY"
+          || (row.inputQualityAccepted === false
+            && row.displayedEmotion === null
+            && row.temporalVerifiedEmotion === null
+            && row.verificationResolved === false
+            && row.temporalUpdated === false);
+        const verificationStateValid = row?.verificationResolved === true
+          ? EXPERIMENT_EMOTION_CLASSES.includes(row.temporalVerifiedEmotion)
+            && row.displayedEmotion === row.temporalVerifiedEmotion
+          : row?.temporalVerifiedEmotion === null;
         if (!row || typeof row !== "object"
+          || !hasExactKeys
           || row.scenarioId !== scenario.id
           || row.atMs !== scenario.frames[frameIndex].atMs
+          || row.expectedEmotion !== expectedEmotionAt(scenario, row.atMs)
           || row.expectedOutcome !== scenario.expectedOutcome
           || row.denominatorEligible !== expectedEligible
-          || row.correctLowQuality !== !expectedEligible
+          || row.correctLowQuality !== expectedCorrectLowQuality
           || typeof row.inputQualityAccepted !== "boolean"
           || !UNCERTAINTY_REASONS.has(row.appliedUncertaintyReason)
           || !validEmotion(row.displayedEmotion)
           || !validEmotion(row.temporalVerifiedEmotion)
           || typeof row.verificationResolved !== "boolean"
           || typeof row.temporalUpdated !== "boolean"
+          || !lowStateValid
+          || !verificationStateValid
           || (expectedEligible && !EXPERIMENT_EMOTION_CLASSES.includes(row.expectedEmotion))
           || (!expectedEligible && row.expectedEmotion !== null)) {
           throw new Error(`Invalid frame metric row for ${scenario.id}`);
@@ -259,6 +289,10 @@ export function computeExperimentMetrics(fixture, results) {
     evaluationStatuses: fixture.scenarios.map(({ evaluationStatus }) => evaluationStatus),
     classificationEligibleCount: classification.length,
     classificationEligibleFrameCount: frameMode ? classificationRecords.length : null,
+    totalFrameCount: frameMode ? frameRows.length : null,
+    transitionFrameCount: frameMode
+      ? frameRows.filter(({ scenario }) => scenario.category === "transition").length
+      : null,
     proxyScenarioCount: fixture.scenarios.filter(({ evaluationStatus }) => evaluationStatus === "FACE_MOTION_PROXY_ONLY").length,
     validFrameCount,
     validFrameCoverage: validFrameCount ? round(classifiedCount / validFrameCount) : null,

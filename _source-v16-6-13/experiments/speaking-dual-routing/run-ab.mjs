@@ -161,7 +161,7 @@ function historiesEmpty(container) {
     && container.emotionStabilizer.history.length === 0;
 }
 
-function runTransitionScenario(hooks, scenario) {
+function runTransitionScenario(hooks, scenario, { recordFrameRows = false, dualRouting = false } = {}) {
   const result = baseScenarioResult(scenario);
   let reacquire = hooks.createReacquireStabilizer();
   let temporal = makeTemporalContainer(hooks);
@@ -169,6 +169,7 @@ function runTransitionScenario(hooks, scenario) {
   result.historyClearedAfterLost = false;
   result.historyClearedAfterReacquire = false;
   result.reacquireLatencyMs = null;
+  if (recordFrameRows) result.frameRows = [];
   for (const frame of scenario.frames) {
     const step = hooks.advanceReacquireState(reacquire, {
       facePresent: frame.facePresent,
@@ -190,6 +191,25 @@ function runTransitionScenario(hooks, scenario) {
     if (step.allowEmotionUpdate && lostAtMs !== null && frame.atMs > lostAtMs) {
       result.reacquireLatencyMs = frame.atMs - lostAtMs;
       lostAtMs = null;
+    }
+    if (recordFrameRows) {
+      const inputQualityAccepted = step.allowEmotionUpdate === true;
+      result.frameRows.push({
+        scenarioId: scenario.id,
+        atMs: frame.atMs,
+        expectedEmotion: null,
+        expectedOutcome: scenario.expectedOutcome,
+        denominatorEligible: false,
+        correctLowQuality: !inputQualityAccepted,
+        inputQualityAccepted,
+        appliedUncertaintyReason: dualRouting && !inputQualityAccepted
+          ? "LOW_INPUT_QUALITY"
+          : "NONE",
+        displayedEmotion: null,
+        temporalVerifiedEmotion: null,
+        verificationResolved: false,
+        temporalUpdated: false,
+      });
     }
   }
   result.temporalEntryCount = temporal.blendshapeHistory.length
@@ -413,7 +433,7 @@ function runDualClassificationScenario(hooks, scenario, dualRouting) {
         expectedOutcome: scenario.expectedOutcome,
         denominatorEligible: true,
         correctLowQuality: false,
-        inputQualityAccepted: quality.accepted,
+        inputQualityAccepted: false,
         appliedUncertaintyReason: appliedReason,
         displayedEmotion: null,
         temporalVerifiedEmotion: null,
@@ -554,13 +574,15 @@ function runDualQualityScenario(hooks, scenario, qualitySetup, dualRouting) {
 }
 
 function runDualTransitionScenario(hooks, scenario, dualRouting) {
-  const result = runTransitionScenario(hooks, scenario);
+  const result = runTransitionScenario(hooks, scenario, { recordFrameRows: true, dualRouting });
   result.displayedEmotion = null;
   result.diagnosticEvents = [];
-  if (dualRouting && scenario.id === "face-lost") {
-    result.uncertaintyReason = "LOW_INPUT_QUALITY";
-  } else if (!dualRouting) {
+  if (!dualRouting) {
     result.uncertaintyReason = "NONE";
+  } else if (result.frameRows.some(({ appliedUncertaintyReason }) => (
+    appliedUncertaintyReason === "LOW_INPUT_QUALITY"
+  ))) {
+    result.uncertaintyReason = "LOW_INPUT_QUALITY";
   }
   return result;
 }
