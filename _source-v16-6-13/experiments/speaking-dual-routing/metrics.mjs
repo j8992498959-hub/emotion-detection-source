@@ -85,7 +85,7 @@ function validateResultPayload(value, path = "results") {
   }
 }
 
-function validateResultContract(fixture, results) {
+function validateResultContract(fixture, results, { requireFrameRows = false } = {}) {
   if (!Array.isArray(results)) throw new Error("Experiment results must be an array");
   validateResultPayload(results);
   const ids = results.map((result) => result?.id);
@@ -93,6 +93,9 @@ function validateResultContract(fixture, results) {
     throw new Error("Experiment result order mismatch");
   }
   const frameMode = results.some((result) => Array.isArray(result?.frameRows));
+  if (requireFrameRows && !frameMode) {
+    throw new Error("Frame-level metrics are required");
+  }
   for (let index = 0; index < fixture.scenarios.length; index += 1) {
     const scenario = fixture.scenarios[index];
     const result = results[index];
@@ -149,10 +152,14 @@ function validateResultContract(fixture, results) {
             && row.temporalVerifiedEmotion === null
             && row.verificationResolved === false
             && row.temporalUpdated === false);
-        const verificationStateValid = row?.verificationResolved === true
-          ? EXPERIMENT_EMOTION_CLASSES.includes(row.temporalVerifiedEmotion)
-            && row.displayedEmotion === row.temporalVerifiedEmotion
-          : row?.temporalVerifiedEmotion === null;
+        const verificationStateValid = row?.appliedUncertaintyReason === "AMBIGUOUS_EMOTION"
+          ? row.inputQualityAccepted === true
+            && row.temporalUpdated === true
+            && (row.verificationResolved === true
+              ? EXPERIMENT_EMOTION_CLASSES.includes(row.temporalVerifiedEmotion)
+                && row.displayedEmotion === row.temporalVerifiedEmotion
+              : row.displayedEmotion === null && row.temporalVerifiedEmotion === null)
+          : row?.verificationResolved === false && row?.temporalVerifiedEmotion === null;
         if (!row || typeof row !== "object"
           || !hasExactKeys
           || row.scenarioId !== scenario.id
@@ -184,9 +191,9 @@ function recallForIds(paired, ids, emotion) {
   return round(selected.filter(({ result }) => result.predictedEmotion === emotion).length / selected.length);
 }
 
-export function computeExperimentMetrics(fixture, results) {
+export function computeExperimentMetrics(fixture, results, options = {}) {
   validateExperimentFixture(fixture);
-  validateResultContract(fixture, results);
+  validateResultContract(fixture, results, options);
   const paired = fixture.scenarios.map((scenario, index) => ({ scenario, result: results[index] }));
   const classification = paired.filter(({ scenario }) => CLASSIFICATION_CATEGORIES.has(scenario.category));
   const frameRows = paired.flatMap(({ scenario, result }) => (

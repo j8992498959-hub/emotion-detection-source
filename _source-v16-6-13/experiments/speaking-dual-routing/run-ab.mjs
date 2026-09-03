@@ -536,6 +536,8 @@ function runDualQualityScenario(hooks, scenario, qualitySetup, dualRouting) {
     if (dualRouting) result.diagnosticEvents.push(route.diagnostic);
     const appliedReason = dualRouting ? route.uncertaintyReason : "NONE";
     let displayedEmotion = context.stabilizer.currentDecision?.key ?? null;
+    let temporalVerifiedEmotion = null;
+    let verificationResolved = false;
     let temporalUpdated = false;
     if (dualRouting && appliedReason === "LOW_INPUT_QUALITY") {
       sawLowQuality = true;
@@ -544,9 +546,14 @@ function runDualQualityScenario(hooks, scenario, qualitySetup, dualRouting) {
     } else if (!quality.accepted) {
       pruneBlockedContext(hooks, context, frame.atMs);
     } else {
-      const advanced = advanceAcceptedDualFrame(hooks, context, frame, route, result, false);
+      const ambiguous = dualRouting && appliedReason === "AMBIGUOUS_EMOTION";
+      const advanced = advanceAcceptedDualFrame(hooks, context, frame, route, result, ambiguous);
       temporalUpdated = advanced.temporalUpdated;
-      displayedEmotion = advanced.stableKey;
+      verificationResolved = ambiguous
+        && advanced.stableKey === route.top1.emotion
+        && advanced.voteCount >= context.stabilizer.requiredVotes;
+      displayedEmotion = ambiguous && !verificationResolved ? null : advanced.stableKey;
+      temporalVerifiedEmotion = verificationResolved ? advanced.stableKey : null;
       if (temporalUpdated) result.evaluatedTemporalWriteCount += 1;
     }
     result.frameRows.push({
@@ -559,8 +566,8 @@ function runDualQualityScenario(hooks, scenario, qualitySetup, dualRouting) {
       inputQualityAccepted: quality.accepted,
       appliedUncertaintyReason: appliedReason,
       displayedEmotion: EMOTION_KEYS.has(displayedEmotion) ? displayedEmotion : null,
-      temporalVerifiedEmotion: null,
-      verificationResolved: false,
+      temporalVerifiedEmotion,
+      verificationResolved,
       temporalUpdated,
     });
   }
@@ -611,7 +618,7 @@ export function runDualRoutingExperiment({ fixture, hooks, dualRouting }) {
       qualitySeedEmotion: "happy",
     },
     scenarioResults,
-    metrics: computeExperimentMetrics(fixture, scenarioResults),
+    metrics: computeExperimentMetrics(fixture, scenarioResults, { requireFrameRows: true }),
   };
 }
 

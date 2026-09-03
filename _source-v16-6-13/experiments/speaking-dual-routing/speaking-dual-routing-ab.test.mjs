@@ -980,6 +980,37 @@ test("binds frame metric rows to fixture truth and rejects contradictory states"
   lowRow.displayedEmotion = "happy";
   lowRow.temporalUpdated = true;
   assert.throws(() => computeExperimentMetrics(fixture, contradictory), /Invalid frame metric row for side-left/);
+
+  const unresolvedWithEmotion = structuredClone(run.scenarioResults);
+  const unresolvedAmbiguous = unresolvedWithEmotion
+    .flatMap(({ frameRows = [] }) => frameRows)
+    .find(({ appliedUncertaintyReason, verificationResolved }) => (
+      appliedUncertaintyReason === "AMBIGUOUS_EMOTION" && !verificationResolved
+    ));
+  unresolvedAmbiguous.displayedEmotion = "happy";
+  assert.throws(
+    () => computeExperimentMetrics(fixture, unresolvedWithEmotion),
+    /Invalid frame metric row/,
+  );
+
+  const noneClaimingVerification = structuredClone(run.scenarioResults);
+  const noneRow = noneClaimingVerification
+    .flatMap(({ frameRows = [] }) => frameRows)
+    .find(({ appliedUncertaintyReason }) => appliedUncertaintyReason === "NONE");
+  noneRow.verificationResolved = true;
+  noneRow.temporalVerifiedEmotion = "neutral";
+  noneRow.displayedEmotion = "neutral";
+  assert.throws(
+    () => computeExperimentMetrics(fixture, noneClaimingVerification),
+    /Invalid frame metric row/,
+  );
+
+  const missingAllRows = structuredClone(run.scenarioResults);
+  for (const result of missingAllRows) delete result.frameRows;
+  assert.throws(
+    () => computeExperimentMetrics(fixture, missingAllRows, { requireFrameRows: true }),
+    /Frame-level metrics are required/,
+  );
 });
 
 console.log(`✅ ${passed} Speaking/Dual Routing experiment tests passed.`);
